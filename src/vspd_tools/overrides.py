@@ -1,0 +1,76 @@
+"""Build vSPD override GDX files (read by ``Programs/vSPDoverrides.gms``).
+
+The override GDX must contain every symbol that ``vSPDoverrides.gms`` ``$load``s, so all
+eleven symbols are always written (empty unless records are supplied).  Names and
+dimensions are those of ``vSPD_Overrides/howtoread.inc`` in vSPD 5.0.2.  This replaces
+the legacy ``override_template.gdx``, which is not part of the vSPD install.
+
+Record layout (all labels are strings; 'All' is a wildcard label understood by vSPD):
+
+* ``demand_overrides``        (time, location, loadType, how)  how in {scale, increment, value};
+  time = 'All' | TP label | caseID | dateTime, location = 'All' | island | node,
+  loadType = 'All' | 'Conforming' | 'Nonconform'
+* ``energy_bid_overrides``    (time, bid, component, block)   component in {limitMW, price}
+* ``energy_offer_overrides``  (time, offer, component, block)
+* ... see howtoread.inc for the rest.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pandas as pd
+
+OVERRIDE_SYMBOLS: dict[str, int] = {
+    "demand_overrides": 4,
+    "offer_parameter_overrides": 3,
+    "energy_offer_overrides": 4,
+    "reserve_offer_overrides": 6,
+    "bid_parameter_overrides": 3,
+    "energy_bid_overrides": 4,
+    "branch_parameter_overrides": 3,
+    "branch_constraint_overrides": 3,
+    "branch_cnstr_factor_overrides": 3,
+    "marketnode_constraint_overrides": 3,
+    "marketnode_cnstr_factor_overrides": 5,
+}
+
+
+def demand_increment(add_mw: pd.DataFrame) -> pd.DataFrame:
+    """Records for ``demand_overrides`` adding MW at nodes.  Columns in: dt, n, addMW.
+
+    Reproduces legacy ``create_override``: rows with addMW == 0 are dropped, load type
+    is 'All' and the method is 'increment'.  ``dt`` may be 'All' or a dateTime label.
+    """
+    df = add_mw[add_mw["addMW"] != 0]
+    return pd.DataFrame({"time": df["dt"].astype(str), "location": df["n"].astype(str),
+                         "loadType": "All", "how": "increment", "value": df["addMW"].astype(float)})
+
+
+def energy_bid(bids: pd.DataFrame, time: str = "All") -> pd.DataFrame:
+    """Records for ``energy_bid_overrides``.  Columns in: n (bid name), tranche, limitMW, price.
+
+    Reproduces legacy ``create_bid_override`` (two records per tranche, time = 'All').
+    """
+    rows = []
+    for r in bids.itertuples(index=False):
+        rows.append((time, r.n, "limitMW", r.tranche, float(r.limitMW)))
+        rows.append((time, r.n, "price", r.tranche, float(r.price)))
+    return pd.DataFrame(rows, columns=["time", "bid", "component", "block", "value"])
+
+
+def write_override(path: str | Path, gams_dir: str | Path, **records: pd.DataFrame) -> Path:
+    """Write an override GDX.  Keyword names must be keys of :data:`OVERRIDE_SYMBOLS`."""
+    import gams.transfer as gt
+
+    unknown = set(records) - set(OVERRIDE_SYMBOLS)
+    if unknown:
+        raise KeyError(f"unknown override symbol(s): {sorted(unknown)}")
+    c = gt.Container(system_directory=str(gams_dir))
+    for name, dim in OVERRIDE_SYMBOLS.items():
+        df = records.get(name)
+        if df is not None and df.shape[1] != dim + 1:
+            raise ValueError(f"{name} needs {dim} index columns + value, got {df.shape[1]} columns")
+        gt.Parameter(c, name, domain=["*"] * dim, records=df)
+    path = Path(path)
+    c.write(str(path))
+    return path

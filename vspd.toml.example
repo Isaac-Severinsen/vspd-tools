@@ -1,0 +1,6 @@
+# Copy to vspd.toml and edit.  Paths may contain spaces.
+[paths]
+gams_dir = 'C:\GAMS\48'
+vspd_dir = 'C:\Users\isev820\Claude\Electricity\Reference Documents\vSPD-5.0.2'  # read only
+data_dir = 'C:\Users\isev820\Claude\vspd-data'   # GDX store: <data_dir>\GDX\<year>\
+runs_dir = 'C:\Users\isev820\Claude\vspd-runs'   # one folder per run

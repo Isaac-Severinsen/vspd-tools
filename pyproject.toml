@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vspd-tools"
+version = "0.1.0"
+description = "Run vSPD (NZ electricity market model) scenarios from Python: run directories, overrides, GDX edits, EMI data download"
+readme = "README.md"
+license = {file = "LICENSE"}
+requires-python = ">=3.11"
+dependencies = ["pandas>=2.0", "gamsapi[transfer]>=48"]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff", "pre-commit"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "gams: needs the GAMS libraries/installation (set VSPD_CONFIG)",
+    "solve: runs vSPD end to end (needs GAMS with a CPLEX licence)",
+    "network: needs internet access",
+]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E501", "B905"]  # compact style; long URLs in docstrings

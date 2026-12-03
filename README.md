@@ -1,0 +1,105 @@
+# vspd-tools
+
+Python tools for running [vSPD](https://github.com/ElectricityAuthority/vSPD) — the Electricity
+Authority's replica of SPD, the NZ electricity market clearing engine — for counterfactual
+studies such as industrial demand response.
+
+* **Reproducible run directories.** Each run gets its own copy of vSPD `Programs/`, its inputs, its
+  override, its outputs, a GAMS log and a `run.json` manifest. The vSPD install is only read.
+* **Overrides.** Override GDX files are built in Python for vSPD's own override mechanism (demand,
+  bids, offers, ...). No Excel or template GDX is needed.
+* **GDX edits.** These change node demand in a copy of an input GDX. Use them for demand response
+  and for changes the override mechanism cannot express.
+* **Data.** Daily input GDX files can be downloaded from the EA's EMI Azure store, for one day or a
+  date range.
+* **Results.** vSPD CSV reports are read into pandas and two runs can be compared.
+
+## Install
+
+Requires GAMS (tested target: GAMS 48 with a licence able to compile vSPD, i.e. `licenseMode 1`)
+and vSPD 5.0.x for days from 1 Nov 2022 (pre-RTP `FP_*.gdx` days need vSPD 3.1.0 and are rejected).
+
+```
+pip install -e .[dev]        # or: pip install pandas "gamsapi[transfer]==48.7.0"; pip install -e .
+copy vspd.toml.example vspd.toml   # then edit the four paths
+```
+
+## Minimal working example
+
+```
+python examples/mwe.py --config vspd.toml --day 2025-03-21 --node OTA2201 --mw 50
+python examples/mwe.py --config vspd.toml --day 2025-03-21 --periods TP1 --gdx-edit   # quick check
+```
+
+This downloads `Pricing_20250321.gdx` if needed and solves the day twice: once as published
+(`20250321_base`) and once with +50 MW at OTA2201 through an override (`20250321_override`). It
+then prints the load and price change at the node. With `--gdx-edit`, it also solves the same
+change written into the GDX (`20250321_gdxedit`), which should reproduce the override run.
+
+## Use from Python
+
+```python
+from datetime import date
+import pandas as pd
+from vspd_tools import Config, prepare_run, execute, emi, gdx, overrides, results
+
+cfg = Config.from_toml("vspd.toml")
+src = emi.download(date(2025, 3, 21), cfg.data_dir)
+
+# 1. base run
+base = execute(cfg, prepare_run(cfg, "base", [src]))
+
+# 2. override run (vSPD's own mechanism)
+o = overrides.write_override(cfg.runs_dir / "ovrd.gdx", cfg.gams_dir,
+        demand_overrides=overrides.demand_increment(
+            pd.DataFrame({"dt": ["All"], "n": ["OTA2201"], "addMW": [50.0]})))
+ovr = execute(cfg, prepare_run(cfg, "ovr", [src], override_gdx=o))
+
+# 3. GDX edit (for demand response): per-interval MW changes at nodes
+c = gdx.load(src, cfg.gams_dir)
+gdx.add_node_demand(c, dr_df)          # dr_df columns: dt, n, addMW
+edited = gdx.write(c, cfg.runs_dir / "dr_inputs" / src.name)
+dr = execute(cfg, prepare_run(cfg, "dr", [edited]))
+
+nodes = results.read_report(dr.output_dir, dr.name, "NodeResults_TP")
+```
+
+`prepare_run(..., settings={"useReserveModel": 0})` changes any `$setglobal`/`Scalar` in the run's
+copy of `vSPDsettings.inc`. A name that does not exist raises an error. `periods=["TP1"]` restricts
+the solve to the listed trading periods.
+
+## Layout
+
+```
+src/vspd_tools/
+  config.py     paths (TOML)
+  run.py        run directory, settings edits, GAMS execution
+  overrides.py  override GDX builder (symbols from vSPD_Overrides/howtoread.inc)
+  gdx.py        load / edit / write input GDX (node demand)
+  emi.py        EMI Azure blob listing and download
+  results.py    read and compare vSPD CSV reports
+examples/mwe.py
+docs/legacy_audit.md   map of the legacy code this package replaces, and flagged issues
+```
+
+## Tests
+
+```
+pytest                                # unit tests (no GAMS needed)
+set VSPD_CONFIG=vspd.toml && pytest   # adds tests that need GAMS
+pytest -m "not network"               # offline
+```
+
+## Caveats
+
+* Use GDX demand edits with `dailymode = 1` (the vSPD default). With `dailymode = 0`, RTD cases
+  recompute load from `initialLoad`, which overwrites the edit.
+* vSPD sets node load to zero at nodes that carry a non-difference dispatchable demand bid.
+* Pricing GDX files are about 40 MB per day, so a year is about 15 GB. For bulk mirroring, use
+  AzCopy (see `emi.py`).
+
+## Licence
+
+MIT (see LICENSE). vSPD itself is published by the Electricity Authority and is not part of this
+package. `tests/data/vSPDsettings.inc` is a copy of the vSPD 5.0.2 settings file, included as a
+test fixture.

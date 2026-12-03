@@ -1,0 +1,108 @@
+"""Download vSPD input GDX files from the Electricity Authority's EMI dataset store.
+
+EMI datasets are public blobs in the Azure storage account ``emidatasets``, container
+``publicdata`` (https://www.emi.ea.govt.nz redirects there).  Layout checked Nov 2026:
+
+* from 1 Nov 2022:  Datasets/Wholesale/DispatchAndPricing/GDX/<YYYY>/Pricing_<YYYYMMDD>.gdx  (~40 MB/day)
+* before:           Datasets/Wholesale/DispatchAndPricing/Pre1November2022Archive/GDX/<YYYY>/FP_<YYYYMMDD>*.gdx
+  (pre-RTP files need vSPD 3.1.0; file-name suffixes vary, so they are found by listing)
+
+Files are stored locally as ``<data_dir>/GDX/<YYYY>/<file name>``.  The same store can
+be mirrored with AzCopy for bulk downloads, e.g.
+``azcopy copy "https://emidatasets.blob.core.windows.net/publicdata/Datasets/Wholesale/DispatchAndPricing/GDX/2025/*" <dir>``.
+Only the standard library is used.
+"""
+from __future__ import annotations
+
+import logging
+import re
+import urllib.parse
+import urllib.request
+from datetime import date, timedelta
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+BLOB = "https://emidatasets.blob.core.windows.net/publicdata"
+GDX_PREFIX = "Datasets/Wholesale/DispatchAndPricing/GDX"
+ARCHIVE_PREFIX = "Datasets/Wholesale/DispatchAndPricing/Pre1November2022Archive/GDX"
+RTP_START = date(2022, 11, 1)
+
+
+def list_blobs(prefix: str) -> list[tuple[str, int]]:
+    """(name, size in bytes) of every blob under ``prefix``; follows Azure paging markers."""
+    out, marker = [], ""
+    while True:
+        q = {"restype": "container", "comp": "list", "prefix": prefix}
+        if marker:
+            q["marker"] = marker
+        xml = urllib.request.urlopen(f"{BLOB}?{urllib.parse.urlencode(q)}", timeout=120).read().decode()
+        names = re.findall(r"<Name>(.*?)</Name>", xml)
+        sizes = [int(s) for s in re.findall(r"<Content-Length>(\d+)</Content-Length>", xml)]
+        out += list(zip(names, sizes))
+        marker = (re.findall(r"<NextMarker>(.*?)</NextMarker>", xml) or [""])[0]
+        if not marker:
+            return out
+
+
+def gdx_blob(day: date) -> str:
+    """Blob name of the input GDX for ``day``.  Pre-RTP days are resolved by listing."""
+    ymd = day.strftime("%Y%m%d")
+    if day >= RTP_START:
+        return f"{GDX_PREFIX}/{day.year}/Pricing_{ymd}.gdx"
+    hits = [n for n, _ in list_blobs(f"{ARCHIVE_PREFIX}/{day.year}/") if ymd in n.rsplit("/", 1)[-1]]
+    if not hits:
+        raise FileNotFoundError(f"no archive GDX for {day}")
+    return pick_archive_file(hits)
+
+
+def pick_archive_file(names: list[str]) -> str:
+    """Choose among several archive files for one day, in the legacy order of preference
+    (``find_file_with_date``): FP_d.gdx, FP_d_F.gdx, FP_d_F_UTS.gdx, FP_dx_F.gdx, then a/b/c."""
+    base = {n.replace("\\", "/").rsplit("/", 1)[-1]: n for n in names}
+    ymd = re.search(r"\d{8}", next(iter(base))).group(0)
+    for f in (f"FP_{ymd}.gdx", f"FP_{ymd}_F.gdx", f"FP_{ymd}_F_UTS.gdx", f"FP_{ymd}x_F.gdx",
+              f"FP_{ymd}a.gdx", f"FP_{ymd}b.gdx", f"FP_{ymd}c.gdx"):
+        if f in base:
+            return base[f]
+    return sorted(names)[0]
+
+
+def local_path(data_dir: str | Path, blob: str) -> Path:
+    year, name = blob.split("/")[-2:]
+    return Path(data_dir) / "GDX" / year / name
+
+
+def download(day: date, data_dir: str | Path, overwrite: bool = False) -> Path:
+    """Download one day's GDX (skipped if already present) and return the local path."""
+    blob = gdx_blob(day)
+    dest = local_path(data_dir, blob)
+    if dest.exists() and not overwrite:
+        return dest
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(".part")
+    with urllib.request.urlopen(f"{BLOB}/{urllib.parse.quote(blob)}", timeout=600) as r, open(tmp, "wb") as f:
+        while chunk := r.read(1 << 20):
+            f.write(chunk)
+    tmp.replace(dest)
+    log.info("downloaded %s (%.1f MB)", dest.name, dest.stat().st_size / 1e6)
+    return dest
+
+
+def download_range(start: date, end: date, data_dir: str | Path) -> list[Path]:
+    """Download every day from ``start`` to ``end`` inclusive."""
+    return [download(start + timedelta(d), data_dir) for d in range((end - start).days + 1)]
+
+
+def find_local(data_dir: str | Path, day: date) -> Path:
+    """Local GDX for ``day`` under ``<data_dir>/GDX/<YYYY>/`` (legacy ``find_file_with_date``)."""
+    folder = Path(data_dir) / "GDX" / str(day.year)
+    ymd = day.strftime("%Y%m%d")
+    if day >= RTP_START:
+        p = folder / f"Pricing_{ymd}.gdx"
+        if p.exists():
+            return p
+    hits = [str(p) for p in folder.glob(f"*{ymd}*.gdx")]
+    if not hits:
+        raise FileNotFoundError(f"no GDX for {day} in {folder}")
+    return Path(pick_archive_file(hits))

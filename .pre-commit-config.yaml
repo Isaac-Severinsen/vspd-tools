@@ -1,0 +1,12 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.4
+    hooks:
+      - id: ruff
+  - repo: local
+    hooks:
+      - id: unit-tests
+        name: unit tests
+        entry: pytest -q -m "not solve and not network"
+        language: system
+        pass_filenames: false
