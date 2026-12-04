@@ -12,7 +12,7 @@ def settings_text() -> str:
     return (DATA / "vSPDsettings.inc").read_text()
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def cfg():
     """Real configuration for GAMS-dependent tests: VSPD_CONFIG, else vspd.toml in the repo root."""
     from vspd_tools import Config
