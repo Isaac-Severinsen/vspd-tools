@@ -59,3 +59,10 @@ def test_negative_result_is_kept_and_warned(caplog):
     out = add_node_demand_records(REC, pd.DataFrame({"dt": ["t1"], "n": ["A"], "addMW": [-150.0]}))
     assert _d(out)[("c1", "t1", "A")] == -50.0
     assert "negative" in caplog.text
+
+
+def test_existing_negative_demand_elsewhere_is_not_warned(caplog):
+    # embedded generation gives some nodes negative demand in the GDX itself
+    rec = pd.concat([REC, pd.DataFrame([("c1", "t1", "N", "demand", -11.0)], columns=REC.columns)])
+    add_node_demand_records(rec, pd.DataFrame({"dt": ["t1"], "n": ["A"], "addMW": [5.0]}))
+    assert "negative" not in caplog.text

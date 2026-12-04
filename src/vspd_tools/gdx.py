@@ -76,9 +76,9 @@ def add_node_demand_records(rec: pd.DataFrame, changes: pd.DataFrame,
     dem = rec[is_d].merge(tgt, on=["ca", "dt", "n"], how="outer")
     dem["par"] = "demand"
     dem["value"] = dem["value"].fillna(0.0) + dem["addMW"].fillna(0.0)
-    neg = dem[dem["value"] < 0]
+    neg = dem[(dem["value"] < 0) & dem["addMW"].notna()]  # the GDX has negative demand of its own
     if len(neg):
-        log.warning("%d node demand records are negative after the change (min %.3f MW)",
+        log.warning("%d changed node demand records are negative (min %.3f MW)",
                     len(neg), neg["value"].min())
     out = pd.concat([rec[~is_d], dem[_COLS]], ignore_index=True)
     return out.sort_values(["ca", "dt", "n", "par"], kind="stable").reset_index(drop=True)
