@@ -1,0 +1,128 @@
+"""Scenario = one day + a list of changes + vSPD settings.
+
+    sc = Scenario("2025-03-21", periods=["TP12"])
+    sc.add(DemandChange("EDG0331", 20))
+    res = sc.run(cfg, "edg_plus20")
+    base = Scenario("2025-03-21", periods=["TP12"]).run(cfg, "base")
+    res.compare(base).prices()
+
+``run`` validates every change first (a typo'd node raises before anything is solved), then
+writes one override GDX (if any change uses that route) and one edited copy of the input GDX
+(if any change needs it), runs vSPD in ``<runs_dir>/<name>/`` and records the changes and
+warnings in ``scenario.json`` next to vSPD's ``run.json``.
+"""
+from __future__ import annotations
+
+import dataclasses
+import json
+import logging
+import tempfile
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+
+from . import emi, gdx, overrides, results
+from .config import Config
+from .inputs import Inputs
+from .run import Run, execute, prepare_run
+
+log = logging.getLogger(__name__)
+
+
+class Scenario:
+    def __init__(self, day: str | date, periods: list[str] | None = None,
+                 settings: dict[str, object] | None = None):
+        self.day = date.fromisoformat(day) if isinstance(day, str) else day
+        self.periods, self.settings = periods, settings or {}
+        self.changes: list = []
+
+    def add(self, *changes) -> Scenario:
+        self.changes.extend(changes)
+        return self
+
+    def run(self, cfg: Config, name: str, overwrite: bool = True) -> Result:
+        Path(cfg.runs_dir).mkdir(parents=True, exist_ok=True)
+        src = emi.download(self.day, cfg.data_dir)  # no download if already in data_dir
+        inp = Inputs(src, cfg.gams_dir)
+        warnings = [w for ch in self.changes for w in ch.validate(inp)]
+        for p in self.periods or []:
+            if p not in inp.periods:
+                raise ValueError(f"period {p!r} is not in {src.name}")
+
+        recs: dict[str, list[pd.DataFrame]] = {}
+        for ch in self.changes:
+            for sym, df in ch.override_records(inp).items():
+                recs.setdefault(sym, []).append(df)
+
+        with tempfile.TemporaryDirectory(dir=cfg.runs_dir, prefix=f"_{name}_") as tmp:
+            ovrd = None
+            if recs:
+                ovrd = overrides.write_override(Path(tmp) / f"ovrd_{name}.gdx", cfg.gams_dir,
+                                                **{s: pd.concat(v, ignore_index=True) for s, v in recs.items()})
+            gdx_in = src
+            if any(ch.needs_gdx(inp) for ch in self.changes):
+                c = gdx.load(src, cfg.gams_dir)  # a fresh copy: inp keeps the original for validation
+                for ch in self.changes:
+                    warnings += ch.edit_gdx(c, inp)
+                gdx_in = gdx.write(c, Path(tmp) / src.name)  # same file name = same vSPD case name
+            for w in warnings:
+                log.warning(w)
+            run = prepare_run(cfg, name, [gdx_in], override_gdx=ovrd, settings=self.settings,
+                              periods=self.periods, overwrite=overwrite)
+
+        (run.root / "scenario.json").write_text(json.dumps({
+            "day": self.day.isoformat(), "source_gdx": str(src), "periods": self.periods,
+            "settings": self.settings, "gdx_edited": gdx_in != src, "override": ovrd is not None,
+            "changes": [{"type": type(ch).__name__, **dataclasses.asdict(ch)} for ch in self.changes],
+            "warnings": warnings}, indent=2))
+        execute(cfg, run)
+        return Result(run, inp, warnings)
+
+
+class Result:
+    """Reports of a finished run.  Rows are per case (``CaseID``), not per dateTime: a PRSS
+    case can share a dateTime with an RTD case."""
+
+    def __init__(self, run: Run, inputs: Inputs, warnings: list[str] | None = None):
+        self.run, self.inputs, self.warnings = run, inputs, warnings or []
+
+    def report(self, name: str) -> pd.DataFrame:
+        df = results.read_report(self.run.output_dir, self.run.name, name)
+        return df.astype({"CaseID": str}) if "CaseID" in df else df
+
+    def nodes(self) -> pd.DataFrame:
+        """NodeResults_TP per case, with the case's study mode and published seconds."""
+        c = self.inputs.cases.rename(columns={"ca": "CaseID", "dt": "DateTime", "tp": "Period"})
+        return self.report("NodeResults_TP").merge(c, on=["CaseID", "DateTime", "Period"], how="left")
+
+    def prices(self) -> pd.DataFrame:
+        """Final-pricing-style price per TP and node: vSPD's PublishedEnergyPrices_TP, i.e. case
+        prices weighted by the seconds each case priced the TP (vSPDsolve.gms line 1788)."""
+        df = self.report("PublishedEnergyPrices_TP")
+        return df.rename(columns={"TradingPeriod": "Period", "Pnodename": "Node",
+                                  "vSPDDollarsPerMegawattHour": "Price"})[["Period", "Node", "Price"]]
+
+    def compare(self, base: Result) -> Comparison:
+        return Comparison(base, self)
+
+
+class Comparison:
+    def __init__(self, base: Result, other: Result):
+        self.base, self.other = base, other
+
+    def nodes(self, cols=("Load (MW)", "Generation (MW)", "Price ($/MWh)")) -> pd.DataFrame:
+        """Per case and node: base, scenario and difference (``d<col>``) for each column."""
+        k = ["CaseID", "DateTime", "Period", "Node", "mode", "secs"]
+        m = self.base.nodes()[k + list(cols)].merge(self.other.nodes()[k + list(cols)], on=k,
+                                                     suffixes=("_base", ""), validate="1:1")
+        for c in cols:
+            m[f"d{c}"] = m[c] - m[f"{c}_base"]
+        return m
+
+    def prices(self) -> pd.DataFrame:
+        """Per TP and node: weighted price in base and scenario, and the difference."""
+        m = self.base.prices().merge(self.other.prices(), on=["Period", "Node"], suffixes=("_base", ""),
+                                     validate="1:1")
+        m["dPrice"] = m["Price"] - m["Price_base"]
+        return m

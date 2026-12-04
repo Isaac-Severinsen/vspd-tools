@@ -26,7 +26,40 @@ pre-commit install
 copy vspd.toml.example vspd.toml   # then edit the four paths
 ```
 
-## Minimal working example
+## Scenarios
+
+```python
+from vspd_tools import Config, Scenario, DemandChange
+
+cfg = Config.from_toml("vspd.toml")
+base = Scenario("2025-03-21", periods=["TP12"]).run(cfg, "base")
+sc = Scenario("2025-03-21", periods=["TP12"]).add(DemandChange("EDG0331", +20))
+res = sc.run(cfg, "edg_plus20")          # downloads the day if needed; runs in runs_dir/edg_plus20
+res.warnings                             # e.g. where the change had to go into bids (see below)
+res.compare(base).nodes()                # per case and node: load, generation, price and differences
+res.compare(base).prices()               # per TP and node: final-pricing-style weighted price
+```
+
+Each change is checked against the day's GDX before anything runs, so a misspelt node or
+period raises an error instead of being silently ignored by vSPD. The scenario writes one
+override GDX and, only if needed, one edited copy of the input GDX; `scenario.json` in the run
+folder records the changes and warnings.
+
+**Cases, not intervals.** Since real-time pricing (1 Nov 2022) a day's GDX holds every
+schedule used in final pricing: mostly 5-minute RTD cases, plus PRSS cases (price-responsive
+short schedule, 30-minute intervals) where no RTD price was in force, e.g. at the start of a
+trading period when its first RTD is late, or during an RTD outage. Each case carries the
+seconds it priced each TP (`i_priceCaseFilesPublishedSecs`, 1800 s per TP). PRSS priced 0.3%
+of 21 Mar 2025 but 11.8% of 14 Aug 2024 (TP22-26 entirely). Results are therefore per
+`CaseID`, and `prices()` uses vSPD's seconds-weighted TP price.
+
+**Non-conforming load in PRSS cases.** At non-conforming nodes (e.g. EDG0331, GLN0331,
+TWI2201) the PRSS cases carry the load as retailers' bids at the node, and vSPD then ignores
+the node's demand. `DemandChange` handles this: an increase is added there as a bid
+`<node>_VSPDT` at $999,999 (always cleared, like fixed load); a decrease scales the node's bids
+down. It logs a warning saying how much of the day's pricing time this affects.
+
+## Minimal working example (lower-level functions)
 
 ```
 python examples/mwe.py --config vspd.toml --day 2025-03-21 --node OTA2201 --mw 50
@@ -80,6 +113,9 @@ src/vspd_tools/
   gdx.py        load / edit / write input GDX (node demand)
   emi.py        EMI Azure blob listing and download
   results.py    read and compare vSPD CSV reports
+  inputs.py     read-only view of an input GDX (cases, nodes, NCL nodes, bids) for validation
+  changes.py    scenario changes (DemandChange)
+  scenario.py   Scenario, Result, Comparison
 examples/mwe.py
 docs/legacy_audit.md   map of the legacy code this package replaces, and flagged issues
 ```

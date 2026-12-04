@@ -119,3 +119,41 @@ def test_ncl_demand_change_reaches_rtd_but_not_prss(ncl_runs, route):
     d = (x["Load (MW)"] - x["Load (MW)_base"]).groupby(x.CaseID.str[2:5]).agg(["min", "max", "size"])
     assert d.loc["101", "size"] == 5 and abs(d.loc["101", "min"] - 20) <= TOL and abs(d.loc["101", "max"] - 20) <= TOL
     assert d.loc["130", "size"] == 1 and abs(d.loc["130", "max"]) <= TOL
+
+
+# --- Scenario API ---------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def sc_runs(cfg):
+    from vspd_tools import DemandChange, Scenario
+
+    out = {"base": Scenario(DAY, periods=["TP12"]).run(cfg, "test_sc_base")}
+    for mw in (20.0, -10.0):
+        out[mw] = Scenario(DAY, periods=["TP12"]).add(DemandChange("EDG0331", mw)).run(cfg, f"test_sc_edg{mw:+g}")
+    return out
+
+
+@pytest.mark.parametrize("mw", [20.0, -10.0])
+def test_scenario_demand_change_at_ncl_node_reaches_every_case(sc_runs, mw):
+    r = sc_runs[mw]
+    n = r.compare(sc_runs["base"]).nodes()
+    n = n[n.Node == "EDG0331"]
+    assert sorted(n["mode"].value_counts().items()) == [("PRSS", 1), ("RTD", 5)]
+    assert (n["dLoad (MW)"] - mw).abs().max() <= TOL
+    assert any("carried by bids" in w for w in r.warnings)
+
+
+def test_scenario_weighted_price_is_published_seconds_average(sc_runs):
+    n = sc_runs["base"].nodes()
+    n = n[n.Node == "EDG0331"]
+    expect = (n["Price ($/MWh)"] * n["secs"]).sum() / n["secs"].sum()
+    p = sc_runs["base"].prices()
+    assert abs(p.loc[p.Node == "EDG0331", "Price"].item() - expect) <= TOL
+
+
+def test_scenario_rejects_unknown_node_and_period(cfg):
+    from vspd_tools import DemandChange, Scenario
+
+    with pytest.raises(ValueError, match="node"):
+        Scenario(DAY, periods=["TP12"]).add(DemandChange("EDG033", 5)).run(cfg, "test_sc_typo")
+    with pytest.raises(ValueError, match="period"):
+        Scenario(DAY).add(DemandChange("EDG0331", 5, period="TP49")).run(cfg, "test_sc_typo")
