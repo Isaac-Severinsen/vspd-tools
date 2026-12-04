@@ -5,6 +5,7 @@ from .changes import (
     BranchOutage,
     ConstraintLimit,
     DemandChange,
+    DispatchableDemand,
     OfferChange,
     OfferParameterChange,
 )
@@ -14,5 +15,6 @@ from .run import Run, execute, prepare_run
 from .scenario import Comparison, Result, Scenario
 
 __all__ = ["BidChange", "BranchLimit", "BranchOutage", "Comparison", "Config", "ConstraintLimit", "DemandChange",
-           "Inputs", "OfferChange", "OfferParameterChange", "Result", "Run", "Scenario", "execute", "prepare_run"]
+           "DispatchableDemand", "Inputs", "OfferChange", "OfferParameterChange", "Result", "Run", "Scenario",
+           "execute", "prepare_run"]
 __version__ = "0.1.0"

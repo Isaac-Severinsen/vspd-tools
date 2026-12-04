@@ -194,3 +194,47 @@ def scale_node_bids(recs: dict[str, pd.DataFrame], cases: pd.DataFrame, node: st
     idx = eb.index[lim]
     eb.loc[idx, "value"] = eb.loc[idx, "value"] * f.reindex(pd.MultiIndex.from_frame(eb.loc[idx, ["ca", "dt"]])).values
     return {**recs, "i_dateTimeEnergyBid": eb}, short
+
+
+# --------------------------------------------------------------------------- new pnodes
+# An existing bid pnode such as 'STK0331 SZR0' (SolarZero) is: a label in i_node, mapped in
+# i_dateTimeNodeBus / i_dateTimeNodeBusAllocationFactor to the same bus(es) as its host node
+# 'STK0331' in every case, and nothing else (no node parameters, so the host's load is untouched).
+PNODE_SYMBOLS: dict[str, list[str]] = {
+    "i_dateTimeNodeBus": ["ca", "dt", "n", "b"],
+    "i_dateTimeNodeBusAllocationFactor": ["ca", "dt", "n", "b", "value"],
+}
+
+
+def pnode_records(recs: dict[str, pd.DataFrame], pnode: str, host: str) -> dict[str, pd.DataFrame]:
+    """Map ``pnode`` to ``host``'s buses, with ``host``'s allocation factors, in every case.
+
+    ``recs`` holds the PNODE_SYMBOLS tables.  Pure pandas: returns new tables.
+    """
+    if (recs["i_dateTimeNodeBus"].n == pnode).any():
+        raise ValueError(f"node {pnode!r} already exists")
+    out = {}
+    for sym, df in recs.items():
+        h = df[df.n == host]
+        if not len(h):
+            raise ValueError(f"host node {host!r} has no records in {sym}")
+        out[sym] = pd.concat([df, h.assign(n=pnode)], ignore_index=True)
+    return out
+
+
+def add_pnode(c, pnode: str, host: str) -> pd.DataFrame:
+    """Add ``pnode`` at ``host``'s buses to a loaded container (i_node + node-bus symbols).
+
+    Returns the (ca, dt) pairs where the new pnode exists (those of the host).
+    """
+    recs = {}
+    for sym, cols in PNODE_SYMBOLS.items():
+        r = c[sym].records.iloc[:, :len(cols)].set_axis(cols, axis=1)
+        recs[sym] = r.astype({k: str for k in cols if k != "value"})
+    new = pnode_records(recs, pnode, host)
+    for sym, cols in PNODE_SYMBOLS.items():
+        c[sym].setRecords(new[sym][cols])
+    nodes = c["i_node"].records.iloc[:, 0].astype(str)
+    c["i_node"].setRecords(pd.DataFrame({"uni": list(nodes) + [pnode]}))
+    h = new["i_dateTimeNodeBus"]
+    return h[h.n == pnode][["ca", "dt"]].drop_duplicates().reset_index(drop=True)

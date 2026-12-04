@@ -66,3 +66,18 @@ def test_scale_node_bids_floors_at_zero_and_reports_shortfall():
     out, short = scale_node_bids(_recs(), CASE2, "N", -50.0)
     assert short == pytest.approx(10.0)
     assert _eb(out, "N_R1")[("c2", "t2", "t1", "limitMW")] == 0.0
+
+
+def test_pnode_records_copy_host_buses_and_factors():
+    from vspd_tools.gdx import pnode_records
+
+    nb = pd.DataFrame([("c1", "t1", "H", "5"), ("c1", "t1", "X", "6"), ("c2", "t2", "H", "5")],
+                      columns=["ca", "dt", "n", "b"])
+    af = nb.assign(value=[1.0, 1.0, 1.0])
+    out = pnode_records({"i_dateTimeNodeBus": nb, "i_dateTimeNodeBusAllocationFactor": af}, "H DR", "H")
+    new = out["i_dateTimeNodeBusAllocationFactor"].query("n == 'H DR'")
+    assert new[["ca", "dt", "b", "value"]].values.tolist() == [["c1", "t1", "5", 1.0], ["c2", "t2", "5", 1.0]]
+    with pytest.raises(ValueError, match="already exists"):
+        pnode_records(out, "H DR", "H")
+    with pytest.raises(ValueError, match="host"):
+        pnode_records({"i_dateTimeNodeBus": nb, "i_dateTimeNodeBusAllocationFactor": af}, "Z DR", "Z")

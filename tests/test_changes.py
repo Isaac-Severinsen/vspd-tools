@@ -97,3 +97,17 @@ def test_branch_outage_and_constraint_records():
                                                  [["All", "BEN_HAY1.1", "isOpen", 1.0]])
     assert _rec(ConstraintLimit("GZ14_IMPORT_STABILITY_P_1A", 150, "TP1")) == (
         "branch_constraint_overrides", [["TP1", "GZ14_IMPORT_STABILITY_P_1A", "cnstrLimit", 150.0]])
+
+
+def test_dispatchable_demand_validation():
+    from vspd_tools import DispatchableDemand
+
+    INP.nodes, INP.bids = {"EDN0331", "STK0331", "STK0331 SZR0"}, {"STK0331 SZR0"}
+    assert DispatchableDemand("EDN0331", [(20, 45)]).pnode == "EDN0331 DR"
+    assert DispatchableDemand("EDN0331", [(20, 45)]).validate(INP) == []
+    for dd, match in [(DispatchableDemand("EDN0332", [(20, 45)]), "node"),
+                      (DispatchableDemand("STK0331", [(1, 1)], name="STK0331 SZR0"), "exists"),
+                      (DispatchableDemand("EDN0331", []), "tranches"),
+                      (DispatchableDemand("EDN0331", [(0, 45)]), "MW")]:
+        with pytest.raises(ValueError, match=match):
+            dd.validate(INP)

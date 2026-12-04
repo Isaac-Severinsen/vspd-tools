@@ -201,3 +201,36 @@ def test_override_changes_take_effect(ovr_runs):
 def test_withdrawing_supply_never_lowers_a_price(ovr_runs):
     n = ovr_runs["withdraw"].compare(ovr_runs["base"]).nodes()
     assert n["dPrice ($/MWh)"].min() >= -TOL and n["dPrice ($/MWh)"].max() > 1  # and it does bite
+
+
+# --- new DR plant (DispatchableDemand), 21 Mar 2025 TP12 (5 RTD + 1 PRSS case) ---------------
+DR_PRICES = (45.0, 295.0, 2000.0)  # below, inside and above that period's prices at EDN0331
+
+
+@pytest.fixture(scope="module")
+def dr_runs(cfg):
+    from vspd_tools import DispatchableDemand, Scenario
+
+    out = {"base": Scenario(DAY, ["TP12"]).run(cfg, "test_dr_base")}
+    for p in DR_PRICES:
+        out[p] = Scenario(DAY, ["TP12"]).add(DispatchableDemand("EDN0331", [(20, p)])).run(cfg, f"test_dr_{p:g}")
+    return out
+
+
+@pytest.mark.parametrize("price", DR_PRICES)
+def test_dr_plant_clears_by_price_and_leaves_host_load(dr_runs, price):
+    r = dr_runs[price]
+    n = r.nodes()
+    pn = n[n.Node == "EDN0331 DR"].set_index("CaseID")
+    assert sorted(pn["mode"].value_counts().items()) == [("PRSS", 1), ("RTD", 5)]  # in every case
+    host = r.compare(dr_runs["base"]).nodes().query("Node == 'EDN0331'").set_index("CaseID")
+    assert host["dLoad (MW)"].abs().max() <= TOL                       # host load untouched
+    assert (pn["Price ($/MWh)"] - host["Price ($/MWh)"]).abs().max() <= TOL  # same bus, same price
+    b = r.report("BidResults_TP").query("Bid == 'EDN0331 DR'").set_index("CaseID")["Cleared Bid (MW)"]
+    assert (pn["Load (MW)"] - b).abs().max() <= TOL
+    p = pn["Price ($/MWh)"]
+    assert (p[b > TOL] <= price + TOL).all() and (p[b < 20 - TOL] >= price - TOL).all()
+    if price == 45.0:
+        assert b.max() <= TOL and host["dPrice ($/MWh)"].abs().max() <= TOL  # never clears: base
+    if price == 2000.0:
+        assert b.min() >= 20 - TOL and host["dPrice ($/MWh)"].min() >= -TOL  # always clears

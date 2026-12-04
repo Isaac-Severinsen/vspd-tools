@@ -279,3 +279,51 @@ class ConstraintLimit(_OverrideOnly):
     def override_records(self, inp: Inputs) -> dict[str, pd.DataFrame]:
         return {"branch_constraint_overrides": pd.DataFrame(
             [(self.period, self.constraint, "cnstrLimit", float(self.mw))], columns=["time", "c", "par", "value"])}
+
+
+# --------------------------------------------------------------------------- new DR plant (GDX route)
+@dataclass
+class DispatchableDemand:
+    """A new flexible load (DR plant) that bids into the market at ``node``.
+
+    It gets its own pnode ``name`` (default '<node> DR') on ``node``'s bus, like SolarZero's
+    'STK0331 SZR0', and a dispatchable demand bid of the same name with ``tranches`` =
+    [(mw, price $/MWh), ...] in every case of the day (RTD and PRSS).  vSPD clears each tranche
+    when the price at the bus is below its price.  The host node's own load is unchanged: vSPD's
+    rule that zeroes a node's load when it carries a bid (vSPDsolve.gms line 752) applies to
+    the new pnode, which has none.  Its load appears in NodeResults under ``name``.
+    """
+
+    node: str
+    tranches: list[tuple[float, float]]
+    name: str | None = None
+    trader: str = LOAD_BID_TRADER
+
+    @property
+    def pnode(self) -> str:
+        return self.name or f"{self.node} DR"
+
+    def validate(self, inp: Inputs) -> list[str]:
+        if self.node not in inp.nodes:
+            raise ValueError(f"node {self.node!r} is not in {inp.path.name}")
+        if self.pnode in inp.nodes or self.pnode in inp.bids:
+            raise ValueError(f"{self.pnode!r} already exists in {inp.path.name}; choose another name")
+        if not 1 <= len(self.tranches) <= len(_TRANCHES):
+            raise ValueError(f"{self.pnode}: give 1 to {len(_TRANCHES)} (mw, price) tranches")
+        if any(mw <= 0 for mw, _ in self.tranches):
+            raise ValueError(f"{self.pnode}: tranche MW must be > 0")
+        return []
+
+    def override_records(self, inp: Inputs) -> dict[str, pd.DataFrame]:
+        return {}
+
+    def needs_gdx(self, inp: Inputs) -> bool:
+        return True
+
+    def edit_gdx(self, c, inp: Inputs) -> list[str]:
+        cases = gdx.add_pnode(c, self.pnode, self.node)
+        recs = gdx.bid_records(c)
+        for blk, (mw, price) in zip(_TRANCHES, self.tranches):
+            recs = gdx.add_bid_mw(recs, cases, self.pnode, self.pnode, self.trader, mw, price, blk=blk)
+        gdx.set_bid_records(c, recs)
+        return []

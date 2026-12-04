@@ -56,6 +56,11 @@ Changes (every one takes `period="All"` or a trading period such as `"TP12"`):
 | `BranchLimit(branch, mw)` or `(branch, forward=, backward=)` | branch capacity, MW | override |
 | `BranchOutage(branch)` | take a branch out of service | override |
 | `ConstraintLimit(constraint, mw)` | limit of a branch group constraint (e.g. a stability limit) | override |
+| `DispatchableDemand(node, [(mw, price), ...], name=)` | new flexible load (DR plant) bidding at a node, on its own pnode `<node> DR` | GDX |
+
+`DispatchableDemand` copies how SolarZero's `STK0331 SZR0` appears in the GDX: a new pnode on
+the host node's bus with its own dispatchable bid, in every case (RTD and PRSS). The host node's
+load is unchanged.
 
 Overrides *replace* values. A value of 0 (e.g. a $0 tranche) is written as EPS so vSPD applies
 it. `run(..., timeout=300)` stops a run that is taking too long: vSPD re-solves an interval as a
