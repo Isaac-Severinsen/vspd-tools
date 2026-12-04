@@ -72,5 +72,6 @@ def write_override(path: str | Path, gams_dir: str | Path, **records: pd.DataFra
             raise ValueError(f"{name} needs {dim} index columns + value, got {df.shape[1]} columns")
         gt.Parameter(c, name, domain=["*"] * dim, records=df)
     path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)  # gams.transfer gives an obscure error otherwise
     c.write(str(path))
     return path
