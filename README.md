@@ -92,8 +92,10 @@ pytest                                # everything; GAMS tests use ./vspd.toml o
 pytest -m "not network"               # offline
 ```
 
-Commit with the venv activated: the pre-commit hook runs the unit tests with whatever `pytest`
-is on PATH.
+`pre-commit install` sets up two git hooks: ruff and the unit tests on every commit, and the vSPD
+solve tests (about 1 minute) on every push, which stops the push if a solve test fails. GitHub CI
+has no GAMS, so the push hook is where solves are checked. Commit and push with the venv
+activated: the hooks use whatever `pytest` is on PATH.
 
 ## Caveats
 

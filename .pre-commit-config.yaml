@@ -1,8 +1,11 @@
+# pre-commit install   (installs both hooks below, see default_install_hook_types)
+default_install_hook_types: [pre-commit, pre-push]
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.8.4
     hooks:
       - id: ruff
+        stages: [pre-commit]
   - repo: local
     hooks:
       - id: unit-tests
@@ -10,3 +13,13 @@ repos:
         entry: pytest -q -m "not solve and not network"
         language: system
         pass_filenames: false
+        stages: [pre-commit]
+      # vSPD end-to-end solves (~1 min, needs GAMS + CPLEX and vspd.toml). Skipped, not failed,
+      # without vspd.toml; bypass once with  git push --no-verify
+      - id: solve-tests
+        name: vSPD solve tests
+        entry: pytest -q -m solve
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
