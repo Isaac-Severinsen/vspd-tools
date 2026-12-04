@@ -114,3 +114,83 @@ def _records(c) -> pd.DataFrame:
     for k in _COLS[:4]:
         rec[k] = rec[k].astype(str)
     return rec
+
+
+# --------------------------------------------------------------------------- demand bids
+# The four symbols a dispatchable demand bid needs (vSPDsolve.gms lines 329-330, 604-609).
+# Bid and trader names are open sets (bd(*), trdr(*)), so new names need no declaration.
+# A bid only counts if bidParameter 'dispatchable' = 1.
+BID_SYMBOLS: dict[str, list[str]] = {
+    "i_dateTimeBidNode": ["ca", "dt", "bd", "n"],
+    "i_dateTimeBidTrader": ["ca", "dt", "bd", "trdr"],
+    "i_dateTimeBidParameter": ["ca", "dt", "bd", "par", "value"],
+    "i_dateTimeEnergyBid": ["ca", "dt", "bd", "blk", "cmp", "value"],
+}
+
+
+def bid_records(c) -> dict[str, pd.DataFrame]:
+    """The bid symbols of a loaded container as DataFrames with the columns of BID_SYMBOLS."""
+    out = {}
+    for sym, cols in BID_SYMBOLS.items():
+        r = c[sym].records
+        r = pd.DataFrame(columns=cols) if r is None else r.iloc[:, :len(cols)].set_axis(cols, axis=1)
+        out[sym] = r.astype({k: str for k in cols if k != "value"})
+    return out
+
+
+def set_bid_records(c, recs: dict[str, pd.DataFrame]) -> None:
+    for sym, cols in BID_SYMBOLS.items():
+        c[sym].setRecords(recs[sym][cols].reset_index(drop=True))
+
+
+def add_bid_mw(recs: dict[str, pd.DataFrame], cases: pd.DataFrame, bid: str, node: str, trader: str,
+               mw: float, price: float, blk: str = "t1") -> dict[str, pd.DataFrame]:
+    """Add ``mw`` at ``price`` to ``bid`` (tranche ``blk``) in each (ca, dt) of ``cases``.
+
+    The bid is created where it does not exist (node, trader, dispatchable = 1).  Where it
+    exists, ``mw`` is added to the tranche's limitMW; the price must then be the same.
+    Pure pandas: returns new record tables.
+    """
+    key = cases[["ca", "dt"]].astype(str).drop_duplicates().assign(bd=bid)
+    have = recs["i_dateTimeBidNode"].merge(key, on=["ca", "dt", "bd"])
+    if len(have) and set(have.n) != {node}:
+        raise ValueError(f"bid {bid!r} exists at node(s) {sorted(set(have.n))}, not {node!r}")
+    new = {"i_dateTimeBidNode": key.assign(n=node), "i_dateTimeBidTrader": key.assign(trdr=trader),
+           "i_dateTimeBidParameter": key.assign(par="dispatchable", value=1.0)}
+    unique = {"i_dateTimeBidNode": ["ca", "dt", "bd"], "i_dateTimeBidTrader": ["ca", "dt", "bd"],
+              "i_dateTimeBidParameter": ["ca", "dt", "bd", "par"]}
+    out = {s: pd.concat([recs[s], new[s]]).drop_duplicates(unique[s]) for s in new}  # existing rows win
+
+    eb = recs["i_dateTimeEnergyBid"]
+    k = ["ca", "dt", "bd", "blk"]
+    tr = key.assign(blk=blk)
+    old = eb.merge(tr, on=k).pivot_table(index=k, columns="cmp", values="value").reset_index()
+    if len(old) and "price" in old and (old["price"].sub(price).abs() > 1e-9).any():
+        raise ValueError(f"bid {bid!r} tranche {blk} already has a different price")
+    lim = tr.merge(old, on=k, how="left")
+    lim["limitMW"] = lim.get("limitMW", pd.Series(0.0, index=lim.index)).fillna(0.0) + mw
+    rows = pd.concat([lim[k].assign(cmp="limitMW", value=lim["limitMW"].values),
+                      lim[k].assign(cmp="price", value=float(price))])
+    rest = eb.merge(tr, on=k, how="left", indicator=True).query("_merge == 'left_only'").drop(columns="_merge")
+    out["i_dateTimeEnergyBid"] = pd.concat([rest, rows], ignore_index=True)
+    return out
+
+
+def scale_node_bids(recs: dict[str, pd.DataFrame], cases: pd.DataFrame, node: str,
+                    mw: float) -> tuple[dict[str, pd.DataFrame], float]:
+    """Change the total limitMW of all bids at ``node`` by ``mw`` (< 0), proportionally.
+
+    Applied in each (ca, dt) of ``cases``.  Limits are floored at 0; returns the new records
+    and the largest MW that could not be removed (0 if the full change was applied).
+    """
+    at = recs["i_dateTimeBidNode"].merge(cases[["ca", "dt"]].astype(str).drop_duplicates(), on=["ca", "dt"])
+    at = at[at.n == node][["ca", "dt", "bd"]]
+    eb = recs["i_dateTimeEnergyBid"].copy()
+    lim = eb.merge(at, on=["ca", "dt", "bd"], how="left", indicator=True)["_merge"].eq("both").values
+    lim &= (eb["cmp"] == "limitMW").values
+    tot = eb[lim].groupby(["ca", "dt"])["value"].sum()
+    f = ((tot + mw) / tot).clip(lower=0).fillna(0)
+    short = float((-(tot + mw)).clip(lower=0).max()) if len(tot) else -mw
+    idx = eb.index[lim]
+    eb.loc[idx, "value"] = eb.loc[idx, "value"] * f.reindex(pd.MultiIndex.from_frame(eb.loc[idx, ["ca", "dt"]])).values
+    return {**recs, "i_dateTimeEnergyBid": eb}, short
