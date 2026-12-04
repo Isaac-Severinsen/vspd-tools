@@ -101,7 +101,7 @@ def write(c, path: str | Path) -> Path:
     """Write the container to ``path``; the file stem becomes the vSPD case name."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    c.write(str(path))
+    c.write(str(path), eps_to_zero=False)  # keep EPS (an explicit 0 to vSPD); the default drops it
     return path
 
 

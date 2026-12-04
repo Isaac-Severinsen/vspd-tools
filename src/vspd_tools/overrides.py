@@ -70,8 +70,13 @@ def write_override(path: str | Path, gams_dir: str | Path, **records: pd.DataFra
         df = records.get(name)
         if df is not None and df.shape[1] != dim + 1:
             raise ValueError(f"{name} needs {dim} index columns + value, got {df.shape[1]} columns")
+        if df is not None:
+            # vSPD applies an override only where it is non-zero and turns EPS into 0
+            # (vSPDoverrides.gms), so an intended 0 (e.g. a $0 tranche) must be written as EPS.
+            df = df.copy()
+            df.iloc[:, -1] = df.iloc[:, -1].astype(float).where(df.iloc[:, -1] != 0, gt.SpecialValues.EPS)
         gt.Parameter(c, name, domain=["*"] * dim, records=df)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)  # gams.transfer gives an obscure error otherwise
-    c.write(str(path))
+    c.write(str(path), eps_to_zero=False)  # keep EPS (an explicit 0 to vSPD); the default drops it
     return path

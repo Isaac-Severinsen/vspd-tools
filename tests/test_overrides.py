@@ -34,3 +34,13 @@ def test_write_override_round_trip(cfg, tmp_path):
     c = gt.Container(str(p), system_directory=str(cfg.gams_dir))
     assert set(c.data) == set(overrides.OVERRIDE_SYMBOLS)
     assert c["demand_overrides"].records.iloc[0].tolist() == ["All", "OTA2201", "All", "increment", 5.0]
+
+
+def test_write_override_zero_becomes_eps(cfg, tmp_path):
+    """vSPD skips zero overrides; an intended 0 (e.g. a $0 tranche) must reach it as EPS."""
+    import gams.transfer as gt
+
+    rec = pd.DataFrame([("All", "O1", "price", "t1", 0.0), ("All", "O1", "limitMW", "t1", 30.0)])
+    p = overrides.write_override(tmp_path / "o.gdx", cfg.gams_dir, energy_offer_overrides=rec)
+    v = gt.Container(str(p), system_directory=str(cfg.gams_dir))["energy_offer_overrides"].records.iloc[:, -1]
+    assert gt.SpecialValues.isEps(v.values).tolist() == [True, False] and v.iloc[1] == 30.0

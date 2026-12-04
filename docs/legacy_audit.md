@@ -75,3 +75,10 @@ copies. `execute` then runs it, and `results` reads `runs/<name>/Output/<name>/`
     uses the increment directly. This should equal adding `inc` to `demand` in the GDX.
     `examples/mwe.py --gdx-edit` is the check.
 12. **GDX demand edits need `dailymode = 1`.** This is the default. See the README caveats.
+13. **Zero-valued overrides were silently dropped (found 4 Dec 2026).** vSPD applies an override
+    only where its value is non-zero and reads EPS as an explicit 0 (`vSPDoverrides.gms`). Legacy
+    `create_bid_override` (and vspd-tools before this fix) wrote with `gams.transfer`'s default
+    `write()`, which turns EPS into 0 and drops zero records. So a bid override with `price = 0` or
+    `limitMW = 0` never reached vSPD and the original bid was kept. Results are affected only if a
+    legacy override had a zero value. `write_override` now writes zeros as EPS
+    (`tests/test_overrides.py::test_write_override_zero_becomes_eps`).
