@@ -12,7 +12,7 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Config:
-    gams_dir: Path  # GAMS system directory, e.g. C:/GAMS/48
+    gams_dir: Path  # GAMS system directory, e.g. C:/GAMS/50
     vspd_dir: Path  # pristine vSPD install (contains Programs/); only ever read
     data_dir: Path  # local GDX store: <data_dir>/GDX/<year>/<file>.gdx
     runs_dir: Path  # one sub-folder per run is created here

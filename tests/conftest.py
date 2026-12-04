@@ -14,10 +14,10 @@ def settings_text() -> str:
 
 @pytest.fixture
 def cfg():
-    """Real configuration for GAMS-dependent tests (set VSPD_CONFIG=path/to/vspd.toml)."""
+    """Real configuration for GAMS-dependent tests: VSPD_CONFIG, else vspd.toml in the repo root."""
     from vspd_tools import Config
 
-    path = os.environ.get("VSPD_CONFIG")
-    if not path:
-        pytest.skip("VSPD_CONFIG not set")
+    path = os.environ.get("VSPD_CONFIG") or Path(__file__).parents[1] / "vspd.toml"
+    if not Path(path).exists():
+        pytest.skip("no vspd.toml (set VSPD_CONFIG=path/to/vspd.toml)")
     return Config.from_toml(path)

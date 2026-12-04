@@ -16,11 +16,13 @@ studies such as industrial demand response.
 
 ## Install
 
-Requires GAMS (tested target: GAMS 48 with a licence able to compile vSPD, i.e. `licenseMode 1`)
+Requires GAMS (tested: GAMS 50.5 with CPLEX, and a licence able to compile vSPD, i.e. `licenseMode 1`)
 and vSPD 5.0.x for days from 1 Nov 2022 (pre-RTP `FP_*.gdx` days need vSPD 3.1.0 and are rejected).
 
 ```
-pip install -e .[dev]        # or: pip install pandas "gamsapi[transfer]==48.7.0"; pip install -e .
+python -m venv .venv && .venv\Scripts\activate
+pip install "gamsapi[transfer]==50.5.0" -e .[dev]   # gamsapi must match your GAMS version
+pre-commit install
 copy vspd.toml.example vspd.toml   # then edit the four paths
 ```
 
@@ -85,10 +87,13 @@ docs/legacy_audit.md   map of the legacy code this package replaces, and flagged
 ## Tests
 
 ```
-pytest                                # unit tests (no GAMS needed)
-set VSPD_CONFIG=vspd.toml && pytest   # adds tests that need GAMS
+pytest -m "not solve and not network"  # unit tests (no GAMS needed; this is what CI runs)
+pytest                                # everything; GAMS tests use ./vspd.toml or VSPD_CONFIG
 pytest -m "not network"               # offline
 ```
+
+Commit with the venv activated: the pre-commit hook runs the unit tests with whatever `pytest`
+is on PATH.
 
 ## Caveats
 
