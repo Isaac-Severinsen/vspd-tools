@@ -84,3 +84,38 @@ def test_regression_mwe_base_at_ota2201(runs):
     x = ref.merge(runs["base"], on=KEYS, validate="1:1")
     assert len(x) == len(ref)
     assert (x["Price ($/MWh)"] - x["price_base"]).abs().max() <= TOL
+
+
+# --- non-conforming load (NCL) in PRSS cases ------------------------------------------------
+# In PRSS cases (studyMode 130) NCL nodes carry their load as retailers' <NODE>_<TRADER> bids at
+# the plain node, and vSPD zeroes the node's fixed demand there (vSPDsolve.gms line 752). So a
+# demand change at an NCL node reaches the RTD cases but not the PRSS case. Records vSPD behaviour.
+NCL_CHANGE = pd.DataFrame({"dt": ["All"], "n": ["EDG0331"], "addMW": [20.0]})
+
+
+@pytest.fixture(scope="module")
+def ncl_runs(cfg):
+    src = emi.download(DAY, cfg.data_dir)
+    tmp = cfg.runs_dir / "_test_inputs"
+
+    def run(name, inputs, **kw):
+        r = execute(cfg, prepare_run(cfg, f"test_ncl_{name}", inputs, periods=["TP12"], overwrite=True, **kw))
+        return results.read_report(r.output_dir, r.name, "NodeResults_TP").astype({"CaseID": str})
+
+    out = {"base": run("base", [src])}
+    o = overrides.write_override(tmp / "ncl_ovrd.gdx", cfg.gams_dir,
+                                 demand_overrides=overrides.demand_increment(NCL_CHANGE))
+    out["override"] = run("override", [src], override_gdx=o)
+    c = gdx.load(src, cfg.gams_dir)
+    gdx.add_node_demand(c, NCL_CHANGE)
+    out["gdxedit"] = run("gdxedit", [gdx.write(c, tmp / "ncl_edited" / src.name)])
+    return out
+
+
+@pytest.mark.parametrize("route", ["override", "gdxedit"])
+def test_ncl_demand_change_reaches_rtd_but_not_prss(ncl_runs, route):
+    x = ncl_runs["base"].merge(ncl_runs[route], on=KEYS, suffixes=("_base", ""))
+    x = x[x.Node == "EDG0331"]
+    d = (x["Load (MW)"] - x["Load (MW)_base"]).groupby(x.CaseID.str[2:5]).agg(["min", "max", "size"])
+    assert d.loc["101", "size"] == 5 and abs(d.loc["101", "min"] - 20) <= TOL and abs(d.loc["101", "max"] - 20) <= TOL
+    assert d.loc["130", "size"] == 1 and abs(d.loc["130", "max"]) <= TOL
