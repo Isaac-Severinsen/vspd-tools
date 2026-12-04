@@ -153,10 +153,15 @@ def execute(cfg: Config, run: Run, timeout: float | None = None) -> Run:
     env = dict(os.environ, PATH=f"{cfg.gams_dir}{os.pathsep}{os.environ.get('PATH', '')}")
     t0 = time.time()
     with open(run.root / "gams.log", "w") as logf:
-        proc = subprocess.run(
-            [str(cfg.gams_exe), "runvSPD.gms", "lo=3"],
-            cwd=run.programs, env=env, stdout=logf, stderr=subprocess.STDOUT, timeout=timeout,
-        )
+        proc = subprocess.Popen([str(cfg.gams_exe), "runvSPD.gms", "lo=3"],
+                                cwd=run.programs, env=env, stdout=logf, stderr=subprocess.STDOUT)
+        try:
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)  # runvSPD.gms starts child gams processes; kill them too
+            run.returncode, run.seconds = None, round(time.time() - t0, 1)
+            run.write_manifest()
+            raise TimeoutError(f"vSPD run {run.name} stopped after {timeout} s; see {run.root / 'gams.log'}") from None
     run.returncode, run.seconds = proc.returncode, round(time.time() - t0, 1)
     run.write_manifest()
     if proc.returncode != 0:
@@ -172,6 +177,14 @@ def execute(cfg: Config, run: Run, timeout: float | None = None) -> Run:
         raise RuntimeError(f"vSPD run {run.name} did not solve properly: " + "; ".join(problems))
     log.info("run %s finished in %.1f s", run.name, run.seconds)
     return run
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+    else:
+        proc.kill()
+    proc.wait()
 
 
 def solve_problems(gams_log: str, summary: pd.DataFrame | None) -> list[str]:

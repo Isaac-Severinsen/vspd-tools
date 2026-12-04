@@ -45,6 +45,23 @@ period raises an error instead of being silently ignored by vSPD. The scenario w
 override GDX and, only if needed, one edited copy of the input GDX; `scenario.json` in the run
 folder records the changes and warnings.
 
+Changes (every one takes `period="All"` or a trading period such as `"TP12"`):
+
+| Change | What it does | Route |
+|---|---|---|
+| `DemandChange(node, mw)` | add (or remove) MW of load at a node | override (+ GDX bid at NCL nodes in PRSS cases) |
+| `OfferChange(offer, tranche, price=, mw=)` | set an offer tranche's price and/or MW (`mw=0` withdraws it) | override |
+| `OfferParameterChange(offer, parameter, value)` | e.g. `potentialMW` (wind/solar), `rampUpRate` | override |
+| `BidChange(bid, tranche, price=, mw=)` | set a demand bid tranche's price and/or MW | override |
+| `BranchLimit(branch, mw)` or `(branch, forward=, backward=)` | branch capacity, MW | override |
+| `BranchOutage(branch)` | take a branch out of service | override |
+| `ConstraintLimit(constraint, mw)` | limit of a branch group constraint (e.g. a stability limit) | override |
+
+Overrides *replace* values. A value of 0 (e.g. a $0 tranche) is written as EPS so vSPD applies
+it. `run(..., timeout=300)` stops a run that is taking too long: vSPD re-solves an interval as a
+slow branch-flow MIP when it finds non-physical flows, which some combinations of network
+changes trigger.
+
 **Cases, not intervals.** Since real-time pricing (1 Nov 2022) a day's GDX holds every
 schedule used in final pricing: mostly 5-minute RTD cases, plus PRSS cases (price-responsive
 short schedule, 30-minute intervals) where no RTD price was in force, e.g. at the start of a

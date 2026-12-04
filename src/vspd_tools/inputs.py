@@ -87,6 +87,28 @@ class Inputs:
     def bids(self) -> set[str]:
         return set(self.bid_nodes.bd)
 
+    @cached_property
+    def energy_offers(self) -> pd.DataFrame:
+        """Offer tranches: ca, dt, o, blk, cmp ('limitMW' | 'price'), value."""
+        return self.records("i_dateTimeEnergyOffer", ["ca", "dt", "o", "blk", "cmp", "value"])
+
+    @cached_property
+    def energy_bids(self) -> pd.DataFrame:
+        """Bid tranches: ca, dt, bd, blk, cmp ('limitMW' | 'price'), value."""
+        return self.records("i_dateTimeEnergyBid", ["ca", "dt", "bd", "blk", "cmp", "value"])
+
+    @cached_property
+    def offer_parameter_names(self) -> set[str]:
+        return set(self.records("i_dateTimeOfferParameter", ["ca", "dt", "o", "par", "value"]).par)
+
+    @cached_property
+    def branches(self) -> set[str]:
+        return set(self.records("i_dateTimeBranchDefn", ["ca", "dt", "br", "b1", "b2"]).br)
+
+    @cached_property
+    def branch_constraints(self) -> set[str]:
+        return set(self.records("i_dateTimeBranchConstraintRHS", ["ca", "dt", "c", "par", "value"]).c)
+
     def cases_in(self, period: str = "All", mode: str | None = None) -> pd.DataFrame:
         """Cases whose dateTime falls in ``period`` ('All' or a TP label), optionally of one mode."""
         c = self.cases if period == "All" else self.cases[self.cases.tp == period]

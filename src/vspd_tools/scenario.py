@@ -41,7 +41,9 @@ class Scenario:
         self.changes.extend(changes)
         return self
 
-    def run(self, cfg: Config, name: str, overwrite: bool = True) -> Result:
+    def run(self, cfg: Config, name: str, overwrite: bool = True, timeout: float | None = None) -> Result:
+        """Solve the scenario.  ``timeout`` (s) stops GAMS, e.g. if vSPD falls into slow branch-flow
+        MIP re-solves (it does this when it finds non-physical flows)."""
         Path(cfg.runs_dir).mkdir(parents=True, exist_ok=True)
         src = emi.download(self.day, cfg.data_dir)  # no download if already in data_dir
         inp = Inputs(src, cfg.gams_dir)
@@ -76,7 +78,7 @@ class Scenario:
             "settings": self.settings, "gdx_edited": gdx_in != src, "override": ovrd is not None,
             "changes": [{"type": type(ch).__name__, **dataclasses.asdict(ch)} for ch in self.changes],
             "warnings": warnings}, indent=2))
-        execute(cfg, run)
+        execute(cfg, run, timeout=timeout)
         return Result(run, inp, warnings)
 
 

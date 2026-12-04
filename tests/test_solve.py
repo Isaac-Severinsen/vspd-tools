@@ -157,3 +157,47 @@ def test_scenario_rejects_unknown_node_and_period(cfg):
         Scenario(DAY, periods=["TP12"]).add(DemandChange("EDG033", 5)).run(cfg, "test_sc_typo")
     with pytest.raises(ValueError, match="period"):
         Scenario(DAY).add(DemandChange("EDG0331", 5, period="TP49")).run(cfg, "test_sc_typo")
+
+
+# --- override-only changes (TP1) --------------------------------------------------------------
+# One scenario per network change: combining a branch limit, an outage and a tighter stability
+# limit made vSPD re-solve every interval as a branch-flow MIP (minutes each instead of seconds).
+OVR = {
+    # generator side together: withdraw Manapouri (its tranches that day), cap a wind farm, zero a bid
+    "supply": lambda m: [m.OfferChange("MAN2201 MAN0", t, mw=0) for t in ("t2", "t5")]
+    + [m.OfferParameterChange("LTN2201 TUR0", "potentialMW", 50),                 # 174 MW in base
+       m.BidChange("HLY0331 RHO99", 1, price=0), m.BidChange("HLY0331 RHO99", 2, price=0)],  # $0 -> EPS
+    "brlim": lambda m: [m.BranchLimit("THI_WKM1.1", 200)],                         # 320 MW in base
+    "brout": lambda m: [m.BranchOutage("WKM_WRK1.1")],                             # 289 MW in base
+    "cnstr": lambda m: [m.ConstraintLimit("GZ14_IMPORT_STABILITY_P_1A", 300)],     # LHS 372 MW in base
+    "withdraw": lambda m: [m.OfferChange("MAN2201 MAN0", t, mw=0) for t in ("t2", "t5")],
+}
+
+
+@pytest.fixture(scope="module")
+def ovr_runs(cfg):
+    import vspd_tools as m
+
+    out = {"base": m.Scenario(DAY, PERIODS).run(cfg, "test_ovr_base", timeout=300)}
+    for k, make in OVR.items():
+        out[k] = m.Scenario(DAY, PERIODS).add(*make(m)).run(cfg, f"test_ovr_{k}", timeout=300)
+    return out
+
+
+def test_override_changes_take_effect(ovr_runs):
+    off = ovr_runs["supply"].report("OfferResults_TP")
+    assert off.query("Offer == 'MAN2201 MAN0'")["Generation (MW)"].abs().max() <= TOL
+    assert off.query("Offer == 'LTN2201 TUR0'")["Generation (MW)"].max() <= 50 + TOL
+    bid = ovr_runs["supply"].report("BidResults_TP")
+    assert bid.query("Bid == 'HLY0331 RHO99'")["Cleared Bid (MW)"].max() <= TOL
+    flow = {k: ovr_runs[k].report("BranchResults_TP").set_index("Branch")["Flow (MW) (From->To)"].abs()
+            for k in ("brlim", "brout")}
+    assert flow["brlim"].loc["THI_WKM1.1"].max() <= 200 + TOL
+    assert flow["brout"].loc["WKM_WRK1.1"].max() <= TOL
+    cn = ovr_runs["cnstr"].report("BrConstraintResults_TP")
+    assert cn.query("BranchConstraint == 'GZ14_IMPORT_STABILITY_P_1A'")["LHS (MW)"].max() <= 300 + TOL
+
+
+def test_withdrawing_supply_never_lowers_a_price(ovr_runs):
+    n = ovr_runs["withdraw"].compare(ovr_runs["base"]).nodes()
+    assert n["dPrice ($/MWh)"].min() >= -TOL and n["dPrice ($/MWh)"].max() > 1  # and it does bite
