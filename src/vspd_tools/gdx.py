@@ -23,6 +23,7 @@ import pandas as pd
 log = logging.getLogger(__name__)
 
 NODE_PARAM = "i_dateTimeNodeParameter"
+NODE_BUS = "i_dateTimeNodeBus"
 _COLS = ["ca", "dt", "n", "par", "value"]
 
 
@@ -42,18 +43,24 @@ def node_demand(c) -> pd.DataFrame:
     return d.reset_index(drop=True)
 
 
-def add_node_demand_records(rec: pd.DataFrame, changes: pd.DataFrame) -> pd.DataFrame:
+def add_node_demand_records(rec: pd.DataFrame, changes: pd.DataFrame,
+                            nodes: pd.DataFrame | None = None) -> pd.DataFrame:
     """Pure-pandas core of :func:`add_node_demand` (testable without GAMS).
 
     rec:     i_dateTimeNodeParameter records with columns ca, dt, n, par, value (strings).
     changes: columns dt, n, addMW.  dt = 'All' applies to every dateTime of the day.
              The change is applied to every caseID that contains the (dt, n) pair.
-    Returns new records.  Raises KeyError if a (dt, n) pair is not in the GDX.
+    nodes:   the valid (ca, dt, n) triples.  vSPD's node set is every node with a bus in
+             i_dateTimeNodeBus (vSPDsolve.gms ``node(ca,dt,n)``); many such nodes (e.g. HEP1101)
+             have no i_dateTimeNodeParameter records at all.  Default: the nodes in ``rec``.
+    Returns new records.  Raises KeyError if a (dt, n) pair is not a node.
     Nodes without a 'demand' record (zero demand) get one.  Resulting negative demand is
     kept (as vSPD would receive it) but logged as a warning.
     """
     ch = changes.assign(dt=changes["dt"].astype(str), n=changes["n"].astype(str))
-    nodes = rec[["ca", "dt", "n"]].drop_duplicates()
+    if nodes is None:
+        nodes = rec[["ca", "dt", "n"]]
+    nodes = nodes[["ca", "dt", "n"]].astype(str).drop_duplicates()
     every = ch[ch["dt"] == "All"].drop(columns="dt").merge(nodes, on="n")
     some = ch[ch["dt"] != "All"].merge(nodes, on=["dt", "n"])
     tgt = pd.concat([every, some]).groupby(["ca", "dt", "n"], as_index=False)["addMW"].sum()
@@ -79,7 +86,12 @@ def add_node_demand_records(rec: pd.DataFrame, changes: pd.DataFrame) -> pd.Data
 
 def add_node_demand(c, changes: pd.DataFrame) -> None:
     """Add ``changes.addMW`` to node demand in a loaded container (in place)."""
-    new = add_node_demand_records(_records(c), changes)
+    nodes = None
+    if NODE_BUS in c and c[NODE_BUS].records is not None:
+        nodes = c[NODE_BUS].records.iloc[:, :3].set_axis(["ca", "dt", "n"], axis=1)
+    else:
+        log.warning("%s not loaded: only nodes with %s records can be changed", NODE_BUS, NODE_PARAM)
+    new = add_node_demand_records(_records(c), changes, nodes)
     sym = c[NODE_PARAM]
     sym.setRecords(new.rename(columns=dict(zip(_COLS, sym.records.columns))))
     log.info("changed demand at %d (dt, n) pairs", changes[["dt", "n"]].drop_duplicates().shape[0])

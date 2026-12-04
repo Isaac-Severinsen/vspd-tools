@@ -31,6 +31,17 @@ def test_increment_all_intervals_and_zero_demand_node():
     assert d[("c1", "t1", "A")] == 100.0
 
 
+def test_node_without_parameter_records_is_valid_when_in_node_bus():
+    # like HEP1101: a bus node with no i_dateTimeNodeParameter records at all
+    ch = pd.DataFrame({"dt": ["All"], "n": ["C"], "addMW": [7.0]})
+    with pytest.raises(KeyError):
+        add_node_demand_records(REC, ch)
+    nodes = pd.concat([REC[["ca", "dt", "n"]],
+                       pd.DataFrame({"ca": ["c1", "c1", "c2"], "dt": ["t1", "t2", "t2"], "n": "C"})])
+    d = _d(add_node_demand_records(REC, ch, nodes))
+    assert d[("c1", "t1", "C")] == d[("c1", "t2", "C")] == d[("c2", "t2", "C")] == 7.0
+
+
 def test_repeated_rows_are_summed():
     ch = pd.DataFrame({"dt": ["t1", "All"], "n": ["A", "A"], "addMW": [1.0, 2.0]})
     d = _d(add_node_demand_records(REC, ch))
