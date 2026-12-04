@@ -1,0 +1,45 @@
+import pandas as pd
+import pytest
+
+from vspd_tools import DemandChange, DispatchableDemand, dr
+
+SITES = [dr.DRSite("Smelter", "A", mw=55, strike=160, curtail_mw=110),
+         dr.DRSite("Boiler 1", "B", mw=20, strike=45), dr.DRSite("Boiler 2", "B", mw=10, strike=60)]
+
+
+def test_read_sites_example_file():
+    s = dr.read_sites("examples/dr_sites.csv")
+    assert len(s) == 28 and s[0].site == "NZAS Tiwai Point" and (s[0].mw, s[0].curtail_mw) == (55, 110)
+
+
+def test_pnode_names_are_unique_per_node():
+    assert dr.pnode_names(SITES) == ["A DR1", "B DR1", "B DR2"]
+
+
+def test_bidding_scenario_curtail_is_fixed_cut_plus_bid_for_the_full_range():
+    ch = dr.bidding_scenario("2025-03-21", SITES).changes
+    assert ch[0] == DemandChange("A", -110)
+    assert ch[1] == DispatchableDemand("A", [(165, 160)], name="A DR1")   # net +55 below $160, -110 above
+    assert ch[2:] == [DispatchableDemand("B", [(20, 45)], name="B DR1"),
+                      DispatchableDemand("B", [(10, 60)], name="B DR2")]
+
+
+def test_compare_prices_others_and_dr_savings():
+    base = pd.DataFrame({"Period": ["TP1"] * 2, "Node": ["A", "B"], "Load (MW)": [500.0, 100.0],
+                         "Price": [100.0, 50.0]})
+    scen = base.assign(Price=[120.0, 40.0])
+    disp = pd.DataFrame({"Period": "TP1", "site": ["Smelter", "Boiler 1", "Boiler 2"], "dr_mw": [55.0, 20.0, 10.0]})
+    per_tp, tot = dr.compare(base, {"x": (scen, disp)}, SITES)
+    assert tot.loc["base", "others_cost"] == pytest.approx((500 * 100 + 100 * 50) * 0.5)
+    assert tot.loc["x", "others_cost_vs_base"] == pytest.approx((500 * 20 - 100 * 10) * 0.5)
+    # smelter on at $120 < $160: +55*40*0.5; boilers at $40: 20*5*0.5 + 10*20*0.5
+    assert tot.loc["x", "dr_saving"] == pytest.approx(55 * 40 * 0.5 + 20 * 5 * 0.5 + 10 * 20 * 0.5)
+    assert tot.loc["x", "dr_mwh"] == pytest.approx(85 * 0.5)
+    assert per_tp.query("scenario == 'x'").avg_price.item() == pytest.approx((500 * 120 + 100 * 40) / 600)
+
+
+def test_compare_penalises_wrong_way_switching():
+    base = pd.DataFrame({"Period": ["TP1"], "Node": ["B"], "Load (MW)": [100.0], "Price": [80.0]})
+    disp = pd.DataFrame({"Period": "TP1", "site": ["Boiler 1"], "dr_mw": [20.0]})  # on although $80 > $45
+    _, tot = dr.compare(base, {"x": (base, disp)}, SITES)
+    assert tot.loc["x", "dr_saving"] == pytest.approx(20 * (45 - 80) * 0.5)

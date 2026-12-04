@@ -111,3 +111,17 @@ def test_dispatchable_demand_validation():
                       (DispatchableDemand("EDN0331", [(0, 45)]), "MW")]:
         with pytest.raises(ValueError, match=match):
             dd.validate(INP)
+
+
+def test_merge_override_records_sums_increments_and_rejects_conflicts():
+    from vspd_tools.scenario import merge_override_records
+
+    d = [pd.DataFrame([("TP1", "EDG0331", "All", "increment", 30.0)]),
+         pd.DataFrame([("TP1", "EDG0331", "All", "increment", 35.0), ("TP1", "X", "All", "increment", 1.0)])]
+    assert merge_override_records("demand_overrides", d).values.tolist() == [
+        ["TP1", "EDG0331", "All", "increment", 65.0], ["TP1", "X", "All", "increment", 1.0]]
+    same = [pd.DataFrame([("All", "B1", "isOpen", 1.0)])] * 2
+    assert len(merge_override_records("branch_parameter_overrides", same)) == 1
+    clash = [pd.DataFrame([("All", "B1", "forwardCap", 100.0)]), pd.DataFrame([("All", "B1", "forwardCap", 90.0)])]
+    with pytest.raises(ValueError, match="conflicting"):
+        merge_override_records("branch_parameter_overrides", clash)

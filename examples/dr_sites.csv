@@ -1,0 +1,32 @@
+# Industrial DR sites (user's list, built from Transpower RETA documents; via legacy NZEC_data/DR_df_final.csv).
+# mw: extra electric load when price < strike (fuel switching to electricity).
+# curtail_mw: load given up when price > strike (Tiwai: legacy addMW was +55 or -110 MW).
+site,node,mw,curtail_mw,strike,fuel
+NZAS Tiwai Point,TWI2201,55.0,110.0,160,e-
+OCD Awarua,INV0331,13.0,0.0,45,Coal
+Alliance Lorneville,NMA0331,16.0,0.0,45,Coal
+Fonterra Edendale,EDN0331,20.0,0.0,45,Coal
+Mataura Valley Milk,GOR0331,20.0,0.0,195,LPG
+Fonterra Clandeboye,TMK0331,32.0,0.0,45,Coal
+Fonterra Darfield,KBY0661,15.0,0.0,45,Coal
+Synlait Dunsandel,ISL0661,28.0,0.0,45,Coal
+Heinz Watties CHCH,ISL0331,7.0,0.0,45,Coal
+Westland Milk,HKK0661,12.0,0.0,45,Coal
+Heinz Watties HB,WTU0331,11.0,0.0,107,NG
+Fonterra Whareroa,HWA0331,70.0,0.0,60,NG
+Balance Kapuni,HWA0331,13.0,0.0,48,NG
+Methanex Motonui,MNI0111,65.0,0.0,36,NG
+Fonterra Edgecumbe,EDG0331,30.0,0.0,107,NG
+Whakatane Mill,EDG0331,35.0,0.0,107,NG
+Dominion Salt,MTM0331,10.0,0.0,107,NG
+Fonterra Lichfield,LFD1101,12.0,0.0,80,NG
+Fonterra Tirau,ARI1101,8.0,0.0,107,NG
+Fonterra Waitoa,WHU0331,8.0,0.0,90,Biomass
+Evonik Morrinsville,PAO1101,5.0,0.0,45,NG
+Dairy Goat Co-op,HAM0331,10.0,0.0,107,NG
+Fonterra Te Rapa,TWH0331,12.0,0.0,60,NG
+Yashili,BOB1101,29.0,0.0,107,NG
+Synlait Pokeno,BOB1101,15.0,0.0,107,NG
+NZ Steel,GLN0331,30.0,0.0,36,NG
+Fonterra Kauri,MPE1101,9.0,0.0,107,NG
+Fonterra Maungaturoto,MTO0331,15.0,0.0,107,NG

@@ -61,7 +61,7 @@ class Scenario:
             ovrd = None
             if recs:
                 ovrd = overrides.write_override(Path(tmp) / f"ovrd_{name}.gdx", cfg.gams_dir,
-                                                **{s: pd.concat(v, ignore_index=True) for s, v in recs.items()})
+                                                **{s: merge_override_records(s, v) for s, v in recs.items()})
             gdx_in = src
             if any(ch.needs_gdx(inp) for ch in self.changes):
                 c = gdx.load(src, cfg.gams_dir)  # a fresh copy: inp keeps the original for validation
@@ -80,6 +80,25 @@ class Scenario:
             "warnings": warnings}, indent=2))
         execute(cfg, run, timeout=timeout)
         return Result(run, inp, warnings)
+
+
+def merge_override_records(symbol: str, frames: list[pd.DataFrame]) -> pd.DataFrame:
+    """Combine several changes' records for one override symbol.
+
+    Demand increments for the same (time, location, loadType) are summed (two DR sites at one
+    node).  Any other duplicate key must have one value: overrides replace values, so two
+    different values for the same thing is a conflict and raises.
+    """
+    df = pd.concat(frames, ignore_index=True)
+    keys = list(df.columns[:-1])
+    val = df.columns[-1]
+    if symbol == "demand_overrides":
+        inc = df[keys[-1]] == "increment"
+        df = pd.concat([df[~inc], df[inc].groupby(keys, as_index=False, sort=False)[val].sum()], ignore_index=True)
+    dup = df.groupby(keys)[val].nunique()
+    if (dup > 1).any():
+        raise ValueError(f"conflicting {symbol} for {[tuple(k) for k in dup[dup > 1].index[:5]]}")
+    return df.drop_duplicates(keys).reset_index(drop=True)
 
 
 class Result:
@@ -104,6 +123,13 @@ class Result:
         df = self.report("PublishedEnergyPrices_TP")
         return df.rename(columns={"TradingPeriod": "Period", "Pnodename": "Node",
                                   "vSPDDollarsPerMegawattHour": "Price"})[["Period", "Node", "Price"]]
+
+    def tp_nodes(self) -> pd.DataFrame:
+        """Per TP and node: load weighted by published seconds (as prices are) and the TP price."""
+        n = self.nodes()
+        g = n.assign(w=n["Load (MW)"] * n["secs"]).groupby(["Period", "Node"])
+        load = (g["w"].sum() / g["secs"].sum()).rename("Load (MW)").reset_index()
+        return load.merge(self.prices(), on=["Period", "Node"], how="left")
 
     def compare(self, base: Result) -> Comparison:
         return Comparison(base, self)
