@@ -1,7 +1,21 @@
 import pandas as pd
 import pytest
 
-from vspd_tools import DemandChange, DispatchableDemand, dr
+from vspd_tools import DemandChange, DispatchableDemand, Result, dr
+
+
+class Fake(Result):
+    """A Result from a per-TP node table (Period, Node, Load (MW), Price), no vSPD run."""
+
+    def __init__(self, tp_nodes):
+        super().__init__([], None)
+        self._t = tp_nodes.assign(**{"Generation (MW)": 0.0})
+
+    def tp_nodes(self):
+        return self._t
+
+    def prices(self):
+        return self._t[["Period", "Node", "Price"]]
 
 SITES = [dr.DRSite("Smelter", "A", mw=55, strike=160, curtail_mw=110),
          dr.DRSite("Boiler 1", "B", mw=20, strike=45), dr.DRSite("Boiler 2", "B", mw=10, strike=60)]
@@ -29,7 +43,7 @@ def test_compare_prices_others_and_dr_savings():
                          "Price": [100.0, 50.0]})
     scen = base.assign(Price=[120.0, 40.0])
     disp = pd.DataFrame({"Period": "TP1", "site": ["Smelter", "Boiler 1", "Boiler 2"], "dr_mw": [55.0, 20.0, 10.0]})
-    per_tp, tot = dr.compare(base, {"x": (scen, disp)}, SITES)
+    per_tp, tot = dr.compare(Fake(base), {"x": (Fake(scen), disp)}, SITES)
     assert tot.loc["base", "others_cost"] == pytest.approx((500 * 100 + 100 * 50) * 0.5)
     assert tot.loc["x", "others_cost_vs_base"] == pytest.approx((500 * 20 - 100 * 10) * 0.5)
     # smelter on at $120 < $160: +55*40*0.5; boilers at $40: 20*5*0.5 + 10*20*0.5
@@ -41,7 +55,7 @@ def test_compare_prices_others_and_dr_savings():
 def test_compare_penalises_wrong_way_switching():
     base = pd.DataFrame({"Period": ["TP1"], "Node": ["B"], "Load (MW)": [100.0], "Price": [80.0]})
     disp = pd.DataFrame({"Period": "TP1", "site": ["Boiler 1"], "dr_mw": [20.0]})  # on although $80 > $45
-    _, tot = dr.compare(base, {"x": (base, disp)}, SITES)
+    _, tot = dr.compare(Fake(base), {"x": (Fake(base), disp)}, SITES)
     assert tot.loc["x", "dr_saving"] == pytest.approx(20 * (45 - 80) * 0.5)
 
 

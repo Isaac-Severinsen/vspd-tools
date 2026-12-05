@@ -35,10 +35,10 @@ def main() -> None:
 
     base = Scenario(a.day, periods).run(cfg, f"dr_{tag}_base")
     bid = dr.bidding_scenario(a.day, sites, periods).run(cfg, f"dr_{tag}_bidding")
-    off_tp, off_dec = dr.off_market(cfg, a.day, sites, f"dr_{tag}_offmarket", periods, base.prices(), timeout=600)
+    off, off_dec = dr.off_market(cfg, a.day, sites, f"dr_{tag}_offmarket", periods, base.prices(), timeout=600)
 
-    per_tp, tot = dr.compare(base.tp_nodes(), {"bidding": (bid.tp_nodes(), dr.bidding_dispatch(bid, sites)),
-                                                "off-market": (off_tp, off_dec)}, sites)
+    per_tp, tot = dr.compare(base, {"bidding": (bid, dr.bidding_dispatch(bid, sites)),
+                                    "off-market": (off, off_dec)}, sites)
     per_tp.to_csv(cfg.runs_dir / f"dr_{tag}_per_tp.csv", index=False)
     tot.to_csv(cfg.runs_dir / f"dr_{tag}_totals.csv")
     try:

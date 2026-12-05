@@ -12,7 +12,8 @@ studies such as industrial demand response.
   and for changes the override mechanism cannot express.
 * **Data.** Daily input GDX files can be downloaded from the EA's EMI Azure store, for one day or a
   date range.
-* **Results.** vSPD CSV reports are read into pandas and two runs can be compared.
+* **Results against a base.** vSPD is a counterfactual tool: every scenario is compared with a
+  base run of the same day (prices, load, generation, cost to load).
 
 ## Install
 
@@ -114,44 +115,19 @@ the last period's price made prices swing between $2 and $9,700/MWh from TP20 to
 switch on when it was cheap, cause shortages, switch off), costing everyone else $58M more and
 the sites $7.8M.
 
-## Minimal working example (lower-level functions)
+## Lower-level functions
 
-```
-python examples/mwe.py --config vspd.toml --day 2025-03-21 --node OTA2201 --mw 50
-python examples/mwe.py --config vspd.toml --day 2025-03-21 --periods TP1 --gdx-edit   # quick check
-```
-
-This downloads `Pricing_20250321.gdx` if needed and solves the day twice: once as published
-(`20250321_base`) and once with +50 MW at OTA2201 through an override (`20250321_override`). It
-then prints the load and price change at the node. With `--gdx-edit`, it also solves the same
-change written into the GDX (`20250321_gdxedit`), which should reproduce the override run.
-
-## Use from Python
+`Scenario` is built on these; use them directly for anything it does not cover.
 
 ```python
 from datetime import date
-import pandas as pd
-from vspd_tools import Config, prepare_run, execute, emi, gdx, overrides, results
+from vspd_tools import Config, emi, execute, gdx, overrides, prepare_run
 
 cfg = Config.from_toml("vspd.toml")
 src = emi.download(date(2025, 3, 21), cfg.data_dir)
-
-# 1. base run
-base = execute(cfg, prepare_run(cfg, "base", [src]))
-
-# 2. override run (vSPD's own mechanism)
-o = overrides.write_override(cfg.runs_dir / "ovrd.gdx", cfg.gams_dir,
-        demand_overrides=overrides.demand_increment(
-            pd.DataFrame({"dt": ["All"], "n": ["OTA2201"], "addMW": [50.0]})))
-ovr = execute(cfg, prepare_run(cfg, "ovr", [src], override_gdx=o))
-
-# 3. GDX edit (for demand response): per-interval MW changes at nodes
-c = gdx.load(src, cfg.gams_dir)
-gdx.add_node_demand(c, dr_df)          # dr_df columns: dt, n, addMW
-edited = gdx.write(c, cfg.runs_dir / "dr_inputs" / src.name)
-dr = execute(cfg, prepare_run(cfg, "dr", [edited]))
-
-nodes = results.read_report(dr.output_dir, dr.name, "NodeResults_TP")
+o = overrides.write_override(cfg.runs_dir / "ovrd.gdx", cfg.gams_dir, demand_overrides=...)
+run = execute(cfg, prepare_run(cfg, "my_run", [src], override_gdx=o, periods=["TP1"]))
+c = gdx.load(src, cfg.gams_dir)          # edit a copy of the input GDX, then gdx.write(c, path)
 ```
 
 `prepare_run(..., settings={"useReserveModel": 0})` changes any `$setglobal`/`Scalar` in the run's
@@ -167,11 +143,13 @@ src/vspd_tools/
   overrides.py  override GDX builder (symbols from vSPD_Overrides/howtoread.inc)
   gdx.py        load / edit / write input GDX (node demand)
   emi.py        EMI Azure blob listing and download
-  results.py    read and compare vSPD CSV reports
+  results.py    read vSPD CSV reports
   inputs.py     read-only view of an input GDX (cases, nodes, NCL nodes, bids) for validation
-  changes.py    scenario changes (DemandChange)
+  changes.py    scenario changes
   scenario.py   Scenario, Result, Comparison
-examples/mwe.py
+  dr.py         demand response: bidding vs reacting to last price
+  plots.py      charts (optional extra)
+examples/dr_comparison.py
 docs/legacy_audit.md   map of the legacy code this package replaces, and flagged issues
 ```
 

@@ -5,7 +5,7 @@
 | File | Role | Status |
 |---|---|---|
 | `vSPD_interface.py` | Path class; editing `vSPDfileList.inc` and `vSPDsettings.inc` (v3 and v5); `find_file_with_date`; override builders `create_override`, `create_override_v3`, `create_bid_override` | **Ported** (`run.py`, `overrides.py`, `emi.py`) |
-| `MWE.ipynb` | Runs `runvSPD.gms` through `GamsWorkspace`, loads a day GDX, writes a bid override | **Ported** (`examples/mwe.py`) |
+| `MWE.ipynb` | Runs `runvSPD.gms` through `GamsWorkspace`, loads a day GDX, writes a bid override | **Ported** (`Scenario`; checked by `tests/test_solve.py`) |
 | `pyGAMS.ipynb` (also in `vSPD-5.0.2/Programs`) | Line-by-line Python port of `runvSPD.gms` using gamspy | Not ported: calls APIs that do not exist (`gp.system.date`, `gp.Include`), mode branches pass unformatted `{}` strings to `os.system`, and it was never run. Running `runvSPD.gms` unchanged is more reliable |
 | `EMI_scraping.ipynb` | HTML scraping of EMI pages for price/bid CSVs | Replaced by `emi.py`, which reads the Azure blob store |
 | `parsing*.ipynb` | EMI CSV to pickles, DST handling | Out of scope (analysis) |
@@ -73,7 +73,7 @@ copies. `execute` then runs it, and `results` reads `runs/<name>/Output/<name>/`
 11. **Node-level `increment` override semantics (vSPDoverrides.gms).** vSPD turns a node increment
     into a scale factor `(inc + d)/d` when the node has demand `d`. When the node has no demand, it
     uses the increment directly. This should equal adding `inc` to `demand` in the GDX.
-    `examples/mwe.py --gdx-edit` is the check.
+    `tests/test_solve.py` (override vs GDX edit) is the check.
 12. **GDX demand edits need `dailymode = 1`.** This is the default. See the README caveats.
 13. **Zero-valued overrides were silently dropped (found 4 Dec 2026).** vSPD applies an override
     only where its value is non-zero and reads EPS as an explicit 0 (`vSPDoverrides.gms`). Legacy

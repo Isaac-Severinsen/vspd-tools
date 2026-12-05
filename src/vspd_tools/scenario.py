@@ -28,6 +28,7 @@ from .inputs import Inputs
 from .run import Run, execute, prepare_run
 
 log = logging.getLogger(__name__)
+HOURS_PER_TP = 0.5
 
 
 class Scenario:
@@ -79,7 +80,7 @@ class Scenario:
             "changes": [{"type": type(ch).__name__, **dataclasses.asdict(ch)} for ch in self.changes],
             "warnings": warnings}, indent=2))
         execute(cfg, run, timeout=timeout)
-        return Result(run, inp, warnings)
+        return Result([run], inp, warnings)
 
 
 def merge_override_records(symbol: str, frames: list[pd.DataFrame]) -> pd.DataFrame:
@@ -102,20 +103,30 @@ def merge_override_records(symbol: str, frames: list[pd.DataFrame]) -> pd.DataFr
 
 
 class Result:
-    """Reports of a finished run.  Rows are per case (``CaseID``), not per dateTime: a PRSS
-    case can share a dateTime with an RTD case."""
+    """Reports of one or more finished runs of the same day (see :meth:`combine`).  Rows are per
+    case (``CaseID``), not per dateTime: a PRSS case can share a dateTime with an RTD case.
+    The ``tp_*`` tables are per trading period, weighted by the seconds each case priced the TP,
+    as vSPD weights published prices."""
 
-    def __init__(self, run: Run, inputs: Inputs, warnings: list[str] | None = None):
-        self.run, self.inputs, self.warnings = run, inputs, warnings or []
+    def __init__(self, runs: list[Run], inputs: Inputs, warnings: list[str] | None = None):
+        self.runs, self.inputs, self.warnings = runs, inputs, warnings or []
+
+    @classmethod
+    def combine(cls, parts: list[Result]) -> Result:
+        """One result from runs of different periods of the same day (e.g. solved TP by TP)."""
+        return cls([r for p in parts for r in p.runs], parts[0].inputs, [w for p in parts for w in p.warnings])
 
     def report(self, name: str) -> pd.DataFrame:
-        df = results.read_report(self.run.output_dir, self.run.name, name)
+        df = pd.concat([results.read_report(r.output_dir, r.name, name) for r in self.runs], ignore_index=True)
         return df.astype({"CaseID": str}) if "CaseID" in df else df
+
+    def _with_cases(self, df: pd.DataFrame) -> pd.DataFrame:
+        c = self.inputs.cases.rename(columns={"ca": "CaseID", "dt": "DateTime", "tp": "Period"})
+        return df.merge(c, on=["CaseID", "DateTime", "Period"], how="left")
 
     def nodes(self) -> pd.DataFrame:
         """NodeResults_TP per case, with the case's study mode and published seconds."""
-        c = self.inputs.cases.rename(columns={"ca": "CaseID", "dt": "DateTime", "tp": "Period"})
-        return self.report("NodeResults_TP").merge(c, on=["CaseID", "DateTime", "Period"], how="left")
+        return self._with_cases(self.report("NodeResults_TP"))
 
     def prices(self) -> pd.DataFrame:
         """Final-pricing-style price per TP and node: vSPD's PublishedEnergyPrices_TP, i.e. case
@@ -125,32 +136,68 @@ class Result:
                                   "vSPDDollarsPerMegawattHour": "Price"})[["Period", "Node", "Price"]]
 
     def tp_nodes(self) -> pd.DataFrame:
-        """Per TP and node: load weighted by published seconds (as prices are) and the TP price."""
-        n = self.nodes()
-        g = n.assign(w=n["Load (MW)"] * n["secs"]).groupby(["Period", "Node"])
-        load = (g["w"].sum() / g["secs"].sum()).rename("Load (MW)").reset_index()
-        return load.merge(self.prices(), on=["Period", "Node"], how="left")
+        """Per TP and node: Load (MW) and Generation (MW), and the TP price."""
+        n = tp_average(self.nodes(), ["Node"], ["Load (MW)", "Generation (MW)"])
+        return n.merge(self.prices(), on=["Period", "Node"], how="left")
+
+    def tp_offers(self) -> pd.DataFrame:
+        """Per TP and offer: Generation (MW)."""
+        return tp_average(self._with_cases(self.report("OfferResults_TP")), ["Offer"], ["Generation (MW)"])
+
+    def tp_bids(self) -> pd.DataFrame:
+        """Per TP and bid: Cleared Bid (MW)."""
+        return tp_average(self._with_cases(self.report("BidResults_TP")), ["Bid"], ["Cleared Bid (MW)"])
 
     def compare(self, base: Result) -> Comparison:
         return Comparison(base, self)
 
 
+def tp_average(df: pd.DataFrame, keys: list[str], cols: list[str]) -> pd.DataFrame:
+    """Average ``cols`` over the cases of each TP, weighted by published seconds ``secs``."""
+    w = df[cols].mul(df.secs, axis=0).assign(secs=df.secs)
+    g = w.groupby([df.Period, *(df[k] for k in keys)]).sum()
+    return g[cols].div(g.secs, axis=0).reset_index()
+
+
+def diff(base: pd.DataFrame, other: pd.DataFrame, keys: list[str], cols: list[str]) -> pd.DataFrame:
+    """``other``'s columns, ``<col>_base`` and ``d<col>`` = other - base, matched 1:1 on ``keys``.
+    A row in only one of them (e.g. a new pnode or offer) has 0 MW in the other; prices stay NaN."""
+    m = base[keys + cols].merge(other[keys + cols], on=keys, suffixes=("_base", ""), how="outer", validate="1:1")
+    mw = [c for c in cols if c.endswith("(MW)")]
+    m = m.fillna({c: 0.0 for c in mw} | {f"{c}_base": 0.0 for c in mw})
+    for c in cols:
+        m[f"d{c}"] = m[c] - m[f"{c}_base"]
+    return m
+
+
 class Comparison:
+    """A scenario against its base: every table has base, scenario and difference columns."""
+
     def __init__(self, base: Result, other: Result):
         self.base, self.other = base, other
 
     def nodes(self, cols=("Load (MW)", "Generation (MW)", "Price ($/MWh)")) -> pd.DataFrame:
-        """Per case and node: base, scenario and difference (``d<col>``) for each column."""
+        """Per case and node."""
         k = ["CaseID", "DateTime", "Period", "Node", "mode", "secs"]
-        m = self.base.nodes()[k + list(cols)].merge(self.other.nodes()[k + list(cols)], on=k,
-                                                     suffixes=("_base", ""), validate="1:1")
-        for c in cols:
-            m[f"d{c}"] = m[c] - m[f"{c}_base"]
-        return m
+        return diff(self.base.nodes(), self.other.nodes(), k, list(cols))
 
     def prices(self) -> pd.DataFrame:
-        """Per TP and node: weighted price in base and scenario, and the difference."""
-        m = self.base.prices().merge(self.other.prices(), on=["Period", "Node"], suffixes=("_base", ""),
-                                     validate="1:1")
-        m["dPrice"] = m["Price"] - m["Price_base"]
-        return m
+        """Per TP and node: Price, Price_base, dPrice."""
+        return diff(self.base.prices(), self.other.prices(), ["Period", "Node"], ["Price"])
+
+    def tp_nodes(self) -> pd.DataFrame:
+        return diff(self.base.tp_nodes(), self.other.tp_nodes(), ["Period", "Node"],
+                    ["Load (MW)", "Generation (MW)", "Price"])
+
+    def tp_offers(self) -> pd.DataFrame:
+        return diff(self.base.tp_offers(), self.other.tp_offers(), ["Period", "Offer"], ["Generation (MW)"])
+
+    def load_cost(self) -> pd.DataFrame:
+        """Per TP: what the base day's load pays at base and at scenario prices ($), and the
+        load-weighted average prices.  Same consumption, different price: who pays for a change."""
+        t = self.tp_nodes()
+        load = t["Load (MW)_base"]
+        g = t.assign(e=load * HOURS_PER_TP, cost_base=load * t.Price_base * HOURS_PER_TP,
+                     cost=load * t.Price * HOURS_PER_TP).groupby("Period")[["e", "cost_base", "cost"]].sum()
+        out = g.assign(avg_price_base=g.cost_base / g.e, avg_price=g.cost / g.e, dcost=g.cost - g.cost_base)
+        return out.drop(columns="e").reset_index()

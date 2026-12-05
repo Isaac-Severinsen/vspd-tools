@@ -25,10 +25,9 @@ import pandas as pd
 
 from .changes import DemandChange, DispatchableDemand
 from .config import Config
-from .scenario import Result, Scenario
+from .scenario import HOURS_PER_TP, Result, Scenario
 
 log = logging.getLogger(__name__)
-HOURS_PER_TP = 0.5
 
 
 @dataclass
@@ -68,27 +67,21 @@ def bidding_scenario(day: str | date, sites: list[DRSite], periods: list[str] | 
 
 
 def bidding_dispatch(res: Result, sites: list[DRSite]) -> pd.DataFrame:
-    """Per TP and site: dr_mw relative to base (cleared bid, seconds-weighted, minus curtail_mw)."""
-    b = res.report("BidResults_TP").merge(
-        res.inputs.cases.rename(columns={"ca": "CaseID", "dt": "DateTime", "tp": "Period"}),
-        on=["CaseID", "DateTime", "Period"])
-    rows = []
-    for s, pn in zip(sites, pnode_names(sites)):
-        x = b[b.Bid == pn]
-        mw = (x["Cleared Bid (MW)"] * x.secs).groupby(x.Period).sum() / x.secs.groupby(x.Period).sum()
-        rows.append(pd.DataFrame({"Period": mw.index, "site": s.site, "dr_mw": mw.values - s.curtail_mw}))
-    return pd.concat(rows, ignore_index=True)
+    """Per TP and site: dr_mw relative to base (cleared bid minus curtail_mw)."""
+    b = res.tp_bids().set_index("Bid")
+    return pd.concat([b.loc[[pn], ["Period"]].assign(site=s.site, dr_mw=b.loc[[pn], "Cleared Bid (MW)"] - s.curtail_mw)
+                      for s, pn in zip(sites, pnode_names(sites))], ignore_index=True)
 
 
 def off_market(cfg: Config, day: str | date, sites: list[DRSite], name: str, periods: list[str],
-               first_prices: pd.DataFrame, timeout: float | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+               first_prices: pd.DataFrame, timeout: float | None = None) -> tuple[Result, pd.DataFrame]:
     """Solve TP by TP with sites reacting to the previous TP's simulated price at their node.
 
     first_prices: Period, Node, Price used for the first TP's decision (e.g. base prices).
-    Returns (tp_nodes of every TP, decisions: Period, site, last_price, dr_mw).
+    Returns (the TP runs as one Result, decisions: Period, site, last_price, dr_mw).
     """
     prev = first_prices[first_prices.Period == periods[0]].set_index("Node")["Price"]
-    frames, decisions = [], []
+    parts, decisions = [], []
     for tp in periods:
         sc = Scenario(day, [tp])
         for s in sites:
@@ -97,46 +90,41 @@ def off_market(cfg: Config, day: str | date, sites: list[DRSite], name: str, per
             decisions.append({"Period": tp, "site": s.site, "last_price": last, "dr_mw": mw})
             if mw:
                 sc.add(DemandChange(s.node, mw, period=tp))
-        r = sc.run(cfg, f"{name}_{tp}", timeout=timeout)
-        tpn = r.tp_nodes()
-        frames.append(tpn)
-        prev = tpn.set_index("Node")["Price"]
+        parts.append(sc.run(cfg, f"{name}_{tp}", timeout=timeout))
+        prev = parts[-1].prices().set_index("Node")["Price"]
         log.info("off-market %s: %d sites on, mean price %.2f", tp,
-                 sum(d["dr_mw"] > 0 for d in decisions[-len(sites):]), tpn.Price.mean())
-    return pd.concat(frames, ignore_index=True), pd.DataFrame(decisions)
+                 sum(d["dr_mw"] > 0 for d in decisions[-len(sites):]), prev.mean())
+    return Result.combine(parts), pd.DataFrame(decisions)
 
 
-def compare(base_tp: pd.DataFrame, scenarios: dict[str, tuple[pd.DataFrame, pd.DataFrame]],
+def compare(base: Result, scenarios: dict[str, tuple[Result, pd.DataFrame]],
             sites: list[DRSite]) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Who gains?  ``scenarios`` maps a label to (tp_nodes, dispatch with Period, site, dr_mw).
+    """Who gains?  ``scenarios`` maps a label to (result, dispatch with Period, site, dr_mw).
 
-    * everyone else: the base day's load at every node, paid at the scenario's TP prices
-      (same consumption, different price), in $;
+    * everyone else: the base day's load paid at the scenario's prices (``Comparison.load_cost``);
     * DR sites: saving vs their base position = dr_mw x (strike - price at node) x 0.5 h
       (+ when switching on below the strike or curtailing above it, - otherwise).
 
-    Returns (per TP table, totals table).
+    Returns (per TP table, totals table); 'base' rows are the base day.
     """
     site = pd.DataFrame([{"site": s.site, "Node": s.node, "strike": s.strike} for s in sites])
-    base_load = base_tp[["Period", "Node", "Load (MW)"]].rename(columns={"Load (MW)": "base_load"})
-    per_tp = []
-    for label, (tpn, disp) in {"base": (base_tp, None), **scenarios}.items():
-        p = tpn[["Period", "Node", "Price"]]
-        others = base_load.merge(p, on=["Period", "Node"])
-        o = (others.base_load * others.Price * HOURS_PER_TP).groupby(others.Period).sum().rename("others_cost")
-        e = (others.base_load * HOURS_PER_TP).groupby(others.Period).sum()
-        t = pd.DataFrame({"others_cost": o, "avg_price": o / e}).reset_index()
-        if disp is not None:
-            d = disp.merge(site, on="site").merge(p, on=["Period", "Node"])
-            d["saving"] = d.dr_mw * (d.strike - d.Price) * HOURS_PER_TP
-            g = d.groupby("Period").agg(dr_mw=("dr_mw", "sum"), dr_saving=("saving", "sum")).reset_index()
-            t = t.merge(g, on="Period", how="left")
-        per_tp.append(t.assign(scenario=label))
+    cols = {"cost": "others_cost", "avg_price": "avg_price"}
+    lc = base.compare(base).load_cost()
+    per_tp = [lc[["Period", *cols]].rename(columns=cols).assign(scenario="base")]
+    for label, (res, disp) in scenarios.items():
+        t = res.compare(base).load_cost()[["Period", *cols]].rename(columns=cols)
+        d = disp.merge(site, on="site").merge(res.prices(), on=["Period", "Node"])
+        d["saving"] = d.dr_mw * (d.strike - d.Price) * HOURS_PER_TP
+        g = d.groupby("Period").agg(dr_mw=("dr_mw", "sum"), dr_saving=("saving", "sum")).reset_index()
+        per_tp.append(t.merge(g, on="Period", how="left").assign(scenario=label))
     per_tp = pd.concat(per_tp, ignore_index=True).fillna({"dr_mw": 0.0, "dr_saving": 0.0})
-    per_tp["tp"] = per_tp.Period.str[2:].astype(int)
-    per_tp = per_tp.sort_values(["scenario", "tp"]).drop(columns="tp")
+    per_tp = per_tp.sort_values(["scenario", "Period"], key=_sort_key, ignore_index=True)
     tot = per_tp.groupby("scenario").agg(others_cost=("others_cost", "sum"), dr_saving=("dr_saving", "sum"),
                                          dr_mwh=("dr_mw", lambda x: (x * HOURS_PER_TP).sum()),
                                          max_price=("avg_price", "max"))
     tot["others_cost_vs_base"] = tot.others_cost - tot.loc["base", "others_cost"]
     return per_tp, tot
+
+
+def _sort_key(col: pd.Series) -> pd.Series:
+    return col.str[2:].astype(int) if col.name == "Period" else col

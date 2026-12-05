@@ -23,16 +23,3 @@ def read_report(output_dir: str | Path, run_name: str, report: str) -> pd.DataFr
     df = pd.read_csv(report_path(output_dir, run_name, report))
     df.columns = df.columns.str.strip()
     return df
-
-
-def read_all(output_dir: str | Path, run_name: str) -> dict[str, pd.DataFrame]:
-    """All reports that exist for a run, keyed by report name."""
-    return {r: read_report(output_dir, run_name, r) for r in REPORTS
-            if report_path(output_dir, run_name, r).exists()}
-
-
-def compare(base: pd.DataFrame, other: pd.DataFrame, keys: list[str], value: str) -> pd.DataFrame:
-    """Join two runs' versions of a report on ``keys``; adds ``<value>_base``, ``_other``, ``delta``."""
-    m = base[keys + [value]].merge(other[keys + [value]], on=keys, suffixes=("_base", "_other"))
-    m["delta"] = m[f"{value}_other"] - m[f"{value}_base"]
-    return m
