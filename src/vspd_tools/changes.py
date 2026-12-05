@@ -1,11 +1,6 @@
 """Scenario changes.  Each change validates itself against the inputs and contributes
-override records (vSPD's own mechanism) and/or edits to a copy of the input GDX.
-
-Interface of a change (duck-typed):
-    validate(inp)          -> list of warnings; raises ValueError for errors (e.g. a typo'd node)
-    override_records(inp)  -> {override symbol: records} (may be empty)
-    edit_gdx(c, inp)       -> list of warnings; edits the loaded container in place (may do nothing)
-    needs_gdx(inp)         -> True if edit_gdx changes anything
+override records (vSPD's own mechanism) and/or edits to a copy of the input GDX.  See
+:class:`Change` for the interface; a new kind of change subclasses it.
 """
 from __future__ import annotations
 
@@ -19,12 +14,55 @@ from .inputs import Inputs
 # Price of the bid that carries extra load where a node's load is bid-carried.  Same as the
 # highest NCL bid seen (TWI2201_NZAB): the bid always clears, so the extra MW behaves as fixed load.
 LOAD_BID_PRICE = 999999.0
-LOAD_BID_TRADER = "VSPDT"  # marks bids added by vspd-tools
+LOAD_BID_TRADER = "VSPDT"  # marks bids and offers added by vspd-tools
+_TRANCHES = [f"t{i}" for i in range(1, 21)]  # vSPD blk = t1*t20
 
 
-def _check_period(inp: Inputs, period: str) -> None:
+class Change:
+    """Base class.  A change overrides what it needs; the defaults do nothing.
+
+    validate(inp)          -> warnings; raises ValueError for errors (e.g. a typo'd node)
+    override_records(inp)  -> {override symbol: records}
+    needs_gdx(inp)         -> True if edit_gdx changes anything
+    edit_gdx(c, inp)       -> warnings; edits the loaded GDX container in place
+    """
+
+    def validate(self, inp: Inputs) -> list[str]:
+        return []
+
+    def override_records(self, inp: Inputs) -> dict[str, pd.DataFrame]:
+        return {}
+
+    def needs_gdx(self, inp: Inputs) -> bool:
+        return False
+
+    def edit_gdx(self, c, inp: Inputs) -> list[str]:
+        return []
+
+
+_KINDS = {"node": "nodes", "offer": "offers", "bid": "bids", "branch": "branches",
+          "branch constraint": "branch_constraints", "offer parameter": "offer_parameter_names"}
+
+
+def _check(inp: Inputs, period: str = "All", **names: str) -> None:
+    """Raise unless ``period`` and each name exist, e.g. ``_check(inp, 'TP1', node='OTA2201')``."""
     if period != "All" and period not in inp.periods:
         raise ValueError(f"period {period!r} is not in {inp.path.name} (has {inp.periods[0]}..{inp.periods[-1]})")
+    for kind, name in names.items():
+        kind = kind.replace("_", " ")
+        if name not in getattr(inp, _KINDS[kind]):
+            raise ValueError(f"{kind} {name!r} is not in {inp.path.name}")
+
+
+def _rows(symbol: str, *rows: tuple) -> dict[str, pd.DataFrame]:
+    """Override records from (label, ..., value) tuples."""
+    df = pd.DataFrame([r[:-1] + (float(r[-1]),) for r in rows])
+    return {symbol: df.set_axis([*(f"i{k}" for k in range(df.shape[1] - 1)), "value"], axis=1)}
+
+
+def _check_new_tranches(name: str, tranches: list[tuple[float, float]]) -> None:
+    if not 1 <= len(tranches) <= len(_TRANCHES) or any(mw <= 0 for mw, _ in tranches):
+        raise ValueError(f"{name}: give 1 to {len(_TRANCHES)} tranches (mw, price) with MW > 0")
 
 
 def bid_carried_cases(inp: Inputs, node: str, period: str = "All") -> pd.DataFrame:
@@ -47,7 +85,7 @@ def bid_carried_cases(inp: Inputs, node: str, period: str = "All") -> pd.DataFra
 
 
 @dataclass
-class DemandChange:
+class DemandChange(Change):
     """Add ``mw`` (negative to remove) to the load at ``node`` in ``period`` ('All' or 'TP<n>').
 
     Override route: ``demand_overrides`` increment at the node.  Where the node's load is
@@ -66,9 +104,7 @@ class DemandChange:
         return f"{self.node}_{LOAD_BID_TRADER}"
 
     def validate(self, inp: Inputs) -> list[str]:
-        if self.node not in inp.nodes:
-            raise ValueError(f"node {self.node!r} is not in {inp.path.name}")
-        _check_period(inp, self.period)
+        _check(inp, self.period, node=self.node)
         cases = bid_carried_cases(inp, self.node, self.period)
         if len(cases):
             n = cases.merge(inp.cases, on=["ca", "dt"])
@@ -82,9 +118,7 @@ class DemandChange:
     def override_records(self, inp: Inputs) -> dict[str, pd.DataFrame]:
         if self.mw == 0:
             return {}
-        return {"demand_overrides": pd.DataFrame(
-            [(self.period, self.node, "All", "increment", float(self.mw))],
-            columns=["time", "location", "loadType", "how", "value"])}
+        return _rows("demand_overrides", (self.period, self.node, "All", "increment", self.mw))
 
     def needs_gdx(self, inp: Inputs) -> bool:
         return self.mw != 0 and len(bid_carried_cases(inp, self.node, self.period)) > 0
@@ -106,9 +140,6 @@ class DemandChange:
 
 # --------------------------------------------------------------------------- override-only changes
 # vSPD overrides *replace* a value (vSPDoverrides.gms); zeros are written as EPS so they apply.
-_TRANCHES = [f"t{i}" for i in range(1, 21)]  # vSPD blk = t1*t20
-
-
 def _tranche(t: int | str) -> str:
     t = f"t{t}" if isinstance(t, int) else str(t)
     if t not in _TRANCHES:
@@ -116,81 +147,55 @@ def _tranche(t: int | str) -> str:
     return t
 
 
-class _OverrideOnly:
-    def needs_gdx(self, inp: Inputs) -> bool:
-        return False
-
-    def edit_gdx(self, c, inp: Inputs) -> list[str]:
-        return []
-
-
-def _tranche_records(sym: str, period: str, name: str, blk: str, price, mw) -> dict[str, pd.DataFrame]:
-    rows = [(period, name, cmp, blk, float(v)) for cmp, v in (("limitMW", mw), ("price", price)) if v is not None]
-    return {sym: pd.DataFrame(rows, columns=["time", "name", "cmp", "blk", "value"])}
-
-
-def _check_tranche(existing: pd.DataFrame, key: str, name: str, blk: str, inp: Inputs, period: str,
-                   price, mw) -> list[str]:
-    """Shared validation for offer and bid tranches. ``existing`` has columns ca, dt, <key>, blk, cmp."""
-    if price is None and mw is None:
-        raise ValueError(f"{name} {blk}: give price and/or mw")
-    if mw is not None and mw < 0:
-        raise ValueError(f"{name} {blk}: mw must be >= 0")
-    cases = inp.cases_in(period)[["ca", "dt"]]
-    e = existing[(existing[key] == name) & (existing.blk == blk)].merge(cases, on=["ca", "dt"])
-    if len(e):
-        return []
-    if price is None or mw is None:
-        raise ValueError(f"{name} has no tranche {blk} in period {period}: give both price and mw to add it")
-    return [f"{name}: tranche {blk} does not exist in period {period}; it is added with {mw:g} MW at ${price:g}"]
-
-
 @dataclass
-class OfferChange(_OverrideOnly):
-    """Set the price ($/MWh) and/or MW of one energy offer tranche, e.g. withdraw it with mw=0."""
+class _TrancheChange(Change):
+    """Set the price ($/MWh) and/or MW of one tranche of an existing offer or bid."""
 
-    offer: str
+    name: str
     tranche: int | str
     price: float | None = None
     mw: float | None = None
     period: str = "All"
 
+    _kind, _existing, _key, _symbol = "offer", "energy_offers", "o", "energy_offer_overrides"
+
     def validate(self, inp: Inputs) -> list[str]:
-        if self.offer not in inp.offers:
-            raise ValueError(f"offer {self.offer!r} is not in {inp.path.name}")
-        _check_period(inp, self.period)
-        return _check_tranche(inp.energy_offers, "o", self.offer, _tranche(self.tranche), inp, self.period,
-                              self.price, self.mw)
+        _check(inp, self.period, **{self._kind: self.name})
+        blk = _tranche(self.tranche)
+        if self.price is None and self.mw is None:
+            raise ValueError(f"{self.name} {blk}: give price and/or mw")
+        if self.mw is not None and self.mw < 0:
+            raise ValueError(f"{self.name} {blk}: mw must be >= 0")
+        e = getattr(inp, self._existing)
+        e = e[(e[self._key] == self.name) & (e.blk == blk)].merge(inp.cases_in(self.period)[["ca", "dt"]])
+        if len(e):
+            return []
+        if self.price is None or self.mw is None:
+            raise ValueError(f"{self.name} has no tranche {blk} in period {self.period}: "
+                             "give both price and mw to add it")
+        return [f"{self.name}: tranche {blk} does not exist in period {self.period}; "
+                f"it is added with {self.mw:g} MW at ${self.price:g}"]
 
     def override_records(self, inp: Inputs) -> dict[str, pd.DataFrame]:
-        return _tranche_records("energy_offer_overrides", self.period, self.offer, _tranche(self.tranche),
-                                self.price, self.mw)
+        blk = _tranche(self.tranche)
+        return _rows(self._symbol, *[(self.period, self.name, cmp, blk, v)
+                                     for cmp, v in (("limitMW", self.mw), ("price", self.price)) if v is not None])
+
+
+class OfferChange(_TrancheChange):
+    """Set the price ($/MWh) and/or MW of one energy offer tranche, e.g. withdraw it with mw=0:
+    ``OfferChange(offer, tranche, price=None, mw=None, period='All')``."""
+
+
+class BidChange(_TrancheChange):
+    """Set the price ($/MWh) and/or MW of one demand bid tranche:
+    ``BidChange(bid, tranche, price=None, mw=None, period='All')``."""
+
+    _kind, _existing, _key, _symbol = "bid", "energy_bids", "bd", "energy_bid_overrides"
 
 
 @dataclass
-class BidChange(_OverrideOnly):
-    """Set the price ($/MWh) and/or MW of one demand bid tranche."""
-
-    bid: str
-    tranche: int | str
-    price: float | None = None
-    mw: float | None = None
-    period: str = "All"
-
-    def validate(self, inp: Inputs) -> list[str]:
-        if self.bid not in inp.bids:
-            raise ValueError(f"bid {self.bid!r} is not in {inp.path.name}")
-        _check_period(inp, self.period)
-        return _check_tranche(inp.energy_bids, "bd", self.bid, _tranche(self.tranche), inp, self.period,
-                              self.price, self.mw)
-
-    def override_records(self, inp: Inputs) -> dict[str, pd.DataFrame]:
-        return _tranche_records("energy_bid_overrides", self.period, self.bid, _tranche(self.tranche),
-                                self.price, self.mw)
-
-
-@dataclass
-class OfferParameterChange(_OverrideOnly):
+class OfferParameterChange(Change):
     """Set an offer parameter, e.g. 'potentialMW' (wind/solar forecast) or 'rampUpRate' (MW/h)."""
 
     offer: str
@@ -199,20 +204,15 @@ class OfferParameterChange(_OverrideOnly):
     period: str = "All"
 
     def validate(self, inp: Inputs) -> list[str]:
-        if self.offer not in inp.offers:
-            raise ValueError(f"offer {self.offer!r} is not in {inp.path.name}")
-        if self.parameter not in inp.offer_parameter_names:
-            raise ValueError(f"offer parameter {self.parameter!r} not in {sorted(inp.offer_parameter_names)}")
-        _check_period(inp, self.period)
+        _check(inp, self.period, offer=self.offer, offer_parameter=self.parameter)
         return []
 
     def override_records(self, inp: Inputs) -> dict[str, pd.DataFrame]:
-        return {"offer_parameter_overrides": pd.DataFrame(
-            [(self.period, self.offer, self.parameter, float(self.value))], columns=["time", "o", "par", "value"])}
+        return _rows("offer_parameter_overrides", (self.period, self.offer, self.parameter, self.value))
 
 
 @dataclass
-class BranchLimit(_OverrideOnly):
+class BranchLimit(Change):
     """Set a branch's capacity (MW): ``mw`` for both directions, or ``forward`` / ``backward``.
 
     Forward is from the branch's first bus to its second (``i_dateTimeBranchDefn``).
@@ -225,45 +225,37 @@ class BranchLimit(_OverrideOnly):
     period: str = "All"
 
     def _caps(self) -> dict[str, float]:
-        fwd = self.forward if self.forward is not None else self.mw
-        bwd = self.backward if self.backward is not None else self.mw
-        return {k: v for k, v in (("forwardCap", fwd), ("backwardCap", bwd)) if v is not None}
+        caps = {"forwardCap": self.mw if self.forward is None else self.forward,
+                "backwardCap": self.mw if self.backward is None else self.backward}
+        return {k: v for k, v in caps.items() if v is not None}
 
     def validate(self, inp: Inputs) -> list[str]:
-        if self.branch not in inp.branches:
-            raise ValueError(f"branch {self.branch!r} is not in {inp.path.name}")
-        _check_period(inp, self.period)
-        caps = self._caps()
-        if not caps or min(caps.values()) < 0:
+        _check(inp, self.period, branch=self.branch)
+        if not self._caps() or min(self._caps().values()) < 0:
             raise ValueError(f"{self.branch}: give mw, forward or backward (>= 0)")
         return []
 
     def override_records(self, inp: Inputs) -> dict[str, pd.DataFrame]:
-        return {"branch_parameter_overrides": pd.DataFrame(
-            [(self.period, self.branch, k, float(v)) for k, v in self._caps().items()],
-            columns=["time", "br", "par", "value"])}
+        return _rows("branch_parameter_overrides", *[(self.period, self.branch, k, v) for k, v in self._caps().items()])
 
 
 @dataclass
-class BranchOutage(_OverrideOnly):
+class BranchOutage(Change):
     """Take a branch out of service (branch parameter isOpen = 1)."""
 
     branch: str
     period: str = "All"
 
     def validate(self, inp: Inputs) -> list[str]:
-        if self.branch not in inp.branches:
-            raise ValueError(f"branch {self.branch!r} is not in {inp.path.name}")
-        _check_period(inp, self.period)
+        _check(inp, self.period, branch=self.branch)
         return []
 
     def override_records(self, inp: Inputs) -> dict[str, pd.DataFrame]:
-        return {"branch_parameter_overrides": pd.DataFrame(
-            [(self.period, self.branch, "isOpen", 1.0)], columns=["time", "br", "par", "value"])}
+        return _rows("branch_parameter_overrides", (self.period, self.branch, "isOpen", 1))
 
 
 @dataclass
-class ConstraintLimit(_OverrideOnly):
+class ConstraintLimit(Change):
     """Set the limit (RHS, MW) of a branch group constraint, e.g. a stability limit."""
 
     constraint: str
@@ -271,19 +263,16 @@ class ConstraintLimit(_OverrideOnly):
     period: str = "All"
 
     def validate(self, inp: Inputs) -> list[str]:
-        if self.constraint not in inp.branch_constraints:
-            raise ValueError(f"branch constraint {self.constraint!r} is not in {inp.path.name}")
-        _check_period(inp, self.period)
+        _check(inp, self.period, branch_constraint=self.constraint)
         return []
 
     def override_records(self, inp: Inputs) -> dict[str, pd.DataFrame]:
-        return {"branch_constraint_overrides": pd.DataFrame(
-            [(self.period, self.constraint, "cnstrLimit", float(self.mw))], columns=["time", "c", "par", "value"])}
+        return _rows("branch_constraint_overrides", (self.period, self.constraint, "cnstrLimit", self.mw))
 
 
-# --------------------------------------------------------------------------- new DR plant (GDX route)
+# --------------------------------------------------------------------------- new plant (GDX route)
 @dataclass
-class DispatchableDemand:
+class DispatchableDemand(Change):
     """A new flexible load (DR plant) that bids into the market at ``node``.
 
     It gets its own pnode ``name`` (default '<node> DR') on ``node``'s bus, like SolarZero's
@@ -304,18 +293,11 @@ class DispatchableDemand:
         return self.name or f"{self.node} DR"
 
     def validate(self, inp: Inputs) -> list[str]:
-        if self.node not in inp.nodes:
-            raise ValueError(f"node {self.node!r} is not in {inp.path.name}")
+        _check(inp, node=self.node)
         if self.pnode in inp.nodes or self.pnode in inp.bids:
             raise ValueError(f"{self.pnode!r} already exists in {inp.path.name}; choose another name")
-        if not 1 <= len(self.tranches) <= len(_TRANCHES):
-            raise ValueError(f"{self.pnode}: give 1 to {len(_TRANCHES)} (mw, price) tranches")
-        if any(mw <= 0 for mw, _ in self.tranches):
-            raise ValueError(f"{self.pnode}: tranche MW must be > 0")
+        _check_new_tranches(self.pnode, self.tranches)
         return []
-
-    def override_records(self, inp: Inputs) -> dict[str, pd.DataFrame]:
-        return {}
 
     def needs_gdx(self, inp: Inputs) -> bool:
         return True
@@ -329,9 +311,8 @@ class DispatchableDemand:
         return []
 
 
-# --------------------------------------------------------------------------- new generator (GDX route)
 @dataclass
-class NewGenerator:
+class NewGenerator(Change):
     """A new generator offering ``tranches`` = [(mw, price $/MWh), ...] in every case of the day.
 
     Its offer and pnode are called ``name`` (default '<node> NEW').  If a pnode of that name
@@ -368,12 +349,10 @@ class NewGenerator:
         return float(sum(mw for mw, _ in self.tranches))
 
     def validate(self, inp: Inputs) -> list[str]:
-        if self.node not in inp.nodes:
-            raise ValueError(f"node {self.node!r} is not in {inp.path.name}")
+        _check(inp, node=self.node)
         if self.offer in inp.offers:
             raise ValueError(f"offer {self.offer!r} already exists in {inp.path.name}; choose another name")
-        if not 1 <= len(self.tranches) <= len(_TRANCHES) or any(mw <= 0 for mw, _ in self.tranches):
-            raise ValueError(f"{self.offer}: give 1 to {len(_TRANCHES)} (mw > 0, price) tranches")
+        _check_new_tranches(self.offer, self.tranches)
         if self.profile is not None:
             if not self.intermittent:
                 raise ValueError(f"{self.offer}: a profile needs intermittent=True (it sets potentialMW)")
@@ -386,9 +365,6 @@ class NewGenerator:
             return [f"{self.offer}: pnode exists without an offer; the new offer is attached to it"]
         return []
 
-    def override_records(self, inp: Inputs) -> dict[str, pd.DataFrame]:
-        return {}
-
     def needs_gdx(self, inp: Inputs) -> bool:
         return True
 
@@ -399,7 +375,7 @@ class NewGenerator:
             cases = gdx.add_pnode(c, self.offer, self.node)
         cases = cases.merge(inp.cases[["ca", "dt", "tp"]], on=["ca", "dt"])
         avail = cases.tp.map(lambda tp: (self.profile or {}).get(tp, self.capacity)).astype(float)
-        init = avail if self.initial_mw is None else pd.Series(float(self.initial_mw), index=cases.index)
+        init = avail if self.initial_mw is None else float(self.initial_mw)
         par = {"dispatchable": 1.0, "initialMW": init, "solvedInitialMW": init, "rampUpRate": self.ramp_rate,
                "rampDnRate": self.ramp_rate, "resrvGenMax": self.capacity, "maxFactorFIR": 1.0, "maxFactorSIR": 1.0,
                "potentialMW": avail if self.intermittent else 9999.0}

@@ -3,6 +3,7 @@ from .changes import (
     BidChange,
     BranchLimit,
     BranchOutage,
+    Change,
     ConstraintLimit,
     DemandChange,
     DispatchableDemand,
@@ -15,7 +16,7 @@ from .inputs import Inputs
 from .run import Run, execute, prepare_run
 from .scenario import Comparison, Result, Scenario
 
-__all__ = ["BidChange", "BranchLimit", "BranchOutage", "Comparison", "Config", "ConstraintLimit", "DemandChange",
+__all__ = ["BidChange", "BranchLimit", "BranchOutage", "Change", "Comparison", "Config", "ConstraintLimit", "DemandChange",
            "DispatchableDemand", "Inputs", "NewGenerator", "OfferChange", "OfferParameterChange", "Result", "Run",
            "Scenario", "execute", "prepare_run"]
 __version__ = "0.1.0"
