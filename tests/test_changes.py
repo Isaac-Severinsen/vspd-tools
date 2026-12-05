@@ -125,3 +125,21 @@ def test_merge_override_records_sums_increments_and_rejects_conflicts():
     clash = [pd.DataFrame([("All", "B1", "forwardCap", 100.0)]), pd.DataFrame([("All", "B1", "forwardCap", 90.0)])]
     with pytest.raises(ValueError, match="conflicting"):
         merge_override_records("branch_parameter_overrides", clash)
+
+
+def test_new_generator_validation():
+    from vspd_tools import NewGenerator
+
+    INP.nodes = {"EDN0331", "STK0331", "TAB2201 TAB0"}
+    assert NewGenerator("EDN0331", [(20, 0)]).offer == "EDN0331 NEW"
+    assert NewGenerator("EDN0331", [(20, 0), (10, 5)]).capacity == 30
+    assert NewGenerator("EDN0331", [(20, 0)], intermittent=True, profile={"TP1": 5}).validate(INP) == []
+    assert "attached" in NewGenerator("EDN0331", [(170, 0)], name="TAB2201 TAB0").validate(INP)[0]
+    for g, match in [(NewGenerator("XXX", [(1, 0)]), "node"),
+                     (NewGenerator("EDN0331", [(1, 0)], name="HLY2201 HLY2"), "already exists"),
+                     (NewGenerator("EDN0331", [(0, 0)]), "tranches"),
+                     (NewGenerator("EDN0331", [(20, 0)], profile={"TP1": 5}), "intermittent"),
+                     (NewGenerator("EDN0331", [(20, 0)], intermittent=True, profile={"TP9": 5}), "periods"),
+                     (NewGenerator("EDN0331", [(20, 0)], intermittent=True, profile={"TP1": 25}), "within")]:
+        with pytest.raises(ValueError, match=match):
+            g.validate(INP)

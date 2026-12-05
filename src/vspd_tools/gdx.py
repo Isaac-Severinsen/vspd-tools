@@ -238,3 +238,43 @@ def add_pnode(c, pnode: str, host: str) -> pd.DataFrame:
     c["i_node"].setRecords(pd.DataFrame({"uni": list(nodes) + [pnode]}))
     h = new["i_dateTimeNodeBus"]
     return h[h.n == pnode][["ca", "dt"]].drop_duplicates().reset_index(drop=True)
+
+
+# --------------------------------------------------------------------------- new offers
+# The symbols an energy offer needs (vSPDsolve.gms lines 335-336, 547-591).  Every offer in a
+# Pricing GDX sits on its own pnode named like the offer (e.g. 'KOE1101 NGB0').  Reserve offers
+# are optional and not written here.
+OFFER_SYMBOLS: dict[str, list[str]] = {
+    "i_dateTimeOfferNode": ["ca", "dt", "o", "n"],
+    "i_dateTimeOfferTrader": ["ca", "dt", "o", "trdr"],
+    "i_dateTimeOfferParameter": ["ca", "dt", "o", "par", "value"],
+    "i_dateTimeEnergyOffer": ["ca", "dt", "o", "blk", "cmp", "value"],
+}
+
+
+def add_offer_records(recs: dict[str, pd.DataFrame], offer: str, node: str, trader: str,
+                      params: pd.DataFrame, tranches: list[tuple[float, float]]) -> dict[str, pd.DataFrame]:
+    """Add a new offer.  ``params``: ca, dt, par, value (one row per case and parameter);
+    ``tranches``: [(mw, price), ...] -> t1, t2, ... in every (ca, dt) of ``params``.  Pure pandas."""
+    if (recs["i_dateTimeOfferNode"].o == offer).any():
+        raise ValueError(f"offer {offer!r} already exists")
+    key = params[["ca", "dt"]].drop_duplicates().assign(o=offer)
+    blocks = pd.DataFrame([(f"t{i}", c, float(v)) for i, (mw, p) in enumerate(tranches, 1)
+                           for c, v in (("limitMW", mw), ("price", p))], columns=["blk", "cmp", "value"])
+    new = {"i_dateTimeOfferNode": key.assign(n=node), "i_dateTimeOfferTrader": key.assign(trdr=trader),
+           "i_dateTimeOfferParameter": params.assign(o=offer),
+           "i_dateTimeEnergyOffer": key.merge(blocks, how="cross")}
+    return {s: pd.concat([recs[s], new[s][cols]], ignore_index=True) for s, cols in OFFER_SYMBOLS.items()}
+
+
+def offer_records(c) -> dict[str, pd.DataFrame]:
+    out = {}
+    for sym, cols in OFFER_SYMBOLS.items():
+        r = c[sym].records.iloc[:, :len(cols)].set_axis(cols, axis=1)
+        out[sym] = r.astype({k: str for k in cols if k != "value"})
+    return out
+
+
+def set_offer_records(c, recs: dict[str, pd.DataFrame]) -> None:
+    for sym, cols in OFFER_SYMBOLS.items():
+        c[sym].setRecords(recs[sym][cols].reset_index(drop=True))

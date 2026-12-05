@@ -327,3 +327,87 @@ class DispatchableDemand:
             recs = gdx.add_bid_mw(recs, cases, self.pnode, self.pnode, self.trader, mw, price, blk=blk)
         gdx.set_bid_records(c, recs)
         return []
+
+
+# --------------------------------------------------------------------------- new generator (GDX route)
+@dataclass
+class NewGenerator:
+    """A new generator offering ``tranches`` = [(mw, price $/MWh), ...] in every case of the day.
+
+    Its offer and pnode are called ``name`` (default '<node> NEW').  If a pnode of that name
+    already exists without an offer (e.g. 'TAB2201 TAB0', Tauhara, in GDX files from before it
+    started), the offer is attached to it; otherwise a pnode is created on ``node``'s bus.  To add a
+    unit next to an existing one on its own generator bus (e.g. Ngawha's 'KOE1101 NGB0'), give that
+    pnode as ``node``.
+
+    intermittent: wind/solar.  Sets isIG and isPriceResponse; vSPD caps output at
+        min(potentialMW, resrvGenMax) (vSPDsolve.gms line 999).
+    profile: MW available per TP (e.g. {'TP1': 12.3, ...}, from renewables ninja), intermittent
+        only; TPs not given get the full capacity.  Becomes potentialMW in every case of the TP.
+    initial_mw: output at the start of each interval (vSPD ramps from it); default: the MW
+        available.  ramp_rate: MW/h, 9999 = unlimited (as for most wind farms in the GDX).
+    risk_generator: may set the island's reserve requirement, as large units (Tauhara, Huntly) do.
+    """
+
+    node: str
+    tranches: list[tuple[float, float]]
+    name: str | None = None
+    intermittent: bool = False
+    profile: dict[str, float] | None = None
+    initial_mw: float | None = None
+    ramp_rate: float = 9999.0
+    risk_generator: bool = False
+    trader: str = LOAD_BID_TRADER
+
+    @property
+    def offer(self) -> str:
+        return self.name or f"{self.node} NEW"
+
+    @property
+    def capacity(self) -> float:
+        return float(sum(mw for mw, _ in self.tranches))
+
+    def validate(self, inp: Inputs) -> list[str]:
+        if self.node not in inp.nodes:
+            raise ValueError(f"node {self.node!r} is not in {inp.path.name}")
+        if self.offer in inp.offers:
+            raise ValueError(f"offer {self.offer!r} already exists in {inp.path.name}; choose another name")
+        if not 1 <= len(self.tranches) <= len(_TRANCHES) or any(mw <= 0 for mw, _ in self.tranches):
+            raise ValueError(f"{self.offer}: give 1 to {len(_TRANCHES)} (mw > 0, price) tranches")
+        if self.profile is not None:
+            if not self.intermittent:
+                raise ValueError(f"{self.offer}: a profile needs intermittent=True (it sets potentialMW)")
+            bad = sorted(set(self.profile) - set(inp.periods))
+            if bad:
+                raise ValueError(f"{self.offer}: profile periods not in {inp.path.name}: {bad[:5]}")
+            if min(self.profile.values()) < 0 or max(self.profile.values()) > self.capacity + 1e-9:
+                raise ValueError(f"{self.offer}: profile MW must be within 0..{self.capacity:g}")
+        if self.offer in inp.nodes:
+            return [f"{self.offer}: pnode exists without an offer; the new offer is attached to it"]
+        return []
+
+    def override_records(self, inp: Inputs) -> dict[str, pd.DataFrame]:
+        return {}
+
+    def needs_gdx(self, inp: Inputs) -> bool:
+        return True
+
+    def edit_gdx(self, c, inp: Inputs) -> list[str]:
+        if self.offer in inp.nodes:
+            cases = inp.node_bus[inp.node_bus.n == self.offer][["ca", "dt"]].drop_duplicates()
+        else:
+            cases = gdx.add_pnode(c, self.offer, self.node)
+        cases = cases.merge(inp.cases[["ca", "dt", "tp"]], on=["ca", "dt"])
+        avail = cases.tp.map(lambda tp: (self.profile or {}).get(tp, self.capacity)).astype(float)
+        init = avail if self.initial_mw is None else pd.Series(float(self.initial_mw), index=cases.index)
+        par = {"dispatchable": 1.0, "initialMW": init, "solvedInitialMW": init, "rampUpRate": self.ramp_rate,
+               "rampDnRate": self.ramp_rate, "resrvGenMax": self.capacity, "maxFactorFIR": 1.0, "maxFactorSIR": 1.0,
+               "potentialMW": avail if self.intermittent else 9999.0}
+        if self.intermittent:
+            par |= {"isIG": 1.0, "isPriceResponse": 1.0}
+        if self.risk_generator:
+            par["riskGenerator"] = 1.0
+        params = pd.concat([cases[["ca", "dt"]].assign(par=k, value=v) for k, v in par.items()], ignore_index=True)
+        recs = gdx.add_offer_records(gdx.offer_records(c), self.offer, self.offer, self.trader, params, self.tranches)
+        gdx.set_offer_records(c, recs)
+        return []

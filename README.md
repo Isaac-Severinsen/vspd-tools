@@ -57,10 +57,19 @@ Changes (every one takes `period="All"` or a trading period such as `"TP12"`):
 | `BranchOutage(branch)` | take a branch out of service | override |
 | `ConstraintLimit(constraint, mw)` | limit of a branch group constraint (e.g. a stability limit) | override |
 | `DispatchableDemand(node, [(mw, price), ...], name=)` | new flexible load (DR plant) bidding at a node, on its own pnode `<node> DR` | GDX |
+| `NewGenerator(node, [(mw, price), ...], name=, intermittent=, profile=)` | new generator offering at a node, on its own pnode `<node> NEW` | GDX |
 
 `DispatchableDemand` copies how SolarZero's `STK0331 SZR0` appears in the GDX: a new pnode on
 the host node's bus with its own dispatchable bid, in every case (RTD and PRSS). The host node's
 load is unchanged.
+
+`NewGenerator` offers its tranches in every case. For wind or solar set `intermittent=True` and
+give `profile={'TP1': mw, ...}` (e.g. from renewables ninja): vSPD caps output at that MW. If the
+name is an existing pnode without an offer (e.g. `TAB2201 TAB0`, Tauhara, before it started), the
+offer is attached to it. To add a unit beside an existing generator, give its pnode as `node`
+(e.g. Ngāwhā's uplift: `NewGenerator('KOE1101 NGB0', [(32, 0.01)], name='KOE1101 NGB1')`).
+`risk_generator=True` lets a large unit set the island's reserve requirement. No reserve offers
+are written.
 
 Overrides *replace* values. A value of 0 (e.g. a $0 tranche) is written as EPS so vSPD applies
 it. `run(..., timeout=300)` stops a run that is taking too long: vSPD re-solves an interval as a

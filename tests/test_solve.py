@@ -234,3 +234,35 @@ def test_dr_plant_clears_by_price_and_leaves_host_load(dr_runs, price):
         assert b.max() <= TOL and host["dPrice ($/MWh)"].abs().max() <= TOL  # never clears: base
     if price == 2000.0:
         assert b.min() >= 20 - TOL and host["dPrice ($/MWh)"].min() >= -TOL  # always clears
+
+
+# --- new generators ----------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def gen_runs(cfg):
+    from vspd_tools import NewGenerator, Scenario
+
+    ngawha = NewGenerator("KOE1101 NGB0", [(32, 0.01)], name="KOE1101 NGB1")  # planned uplift, on NGB0's bus
+    wind = NewGenerator("LTN2201", [(60, 0)], name="LTN2201 WND0", intermittent=True, profile={"TP1": 12.5})
+    tauhara = NewGenerator("TAB2201 TAB0", [(170, 0)], name="TAB2201 TAB0", risk_generator=True)  # before it ran
+    return {"base": Scenario(DAY, PERIODS).run(cfg, "test_gen_base"),
+            "new": Scenario(DAY, PERIODS).add(ngawha, wind).run(cfg, "test_gen_new"),
+            "base23": Scenario("2023-11-01", ["TP16"]).run(cfg, "test_gen_base23"),
+            "tauhara": Scenario("2023-11-01", ["TP16"]).add(tauhara).run(cfg, "test_gen_tauhara")}
+
+
+def _gen(r, offer):
+    o = r.report("OfferResults_TP")
+    return o.loc[o.Offer == offer, "Generation (MW)"]
+
+
+def test_new_generators_run_and_wind_follows_profile(gen_runs):
+    assert len(_gen(gen_runs["new"], "KOE1101 NGB1")) == 6 and (_gen(gen_runs["new"], "KOE1101 NGB1") - 32).abs().max() <= TOL
+    w = _gen(gen_runs["new"], "LTN2201 WND0")
+    assert len(w) == 6 and w.max() <= 12.5 + TOL and w.min() > 0
+    assert len(_gen(gen_runs["tauhara"], "TAB2201 TAB0")) > 0 and _gen(gen_runs["tauhara"], "TAB2201 TAB0").min() > 100
+
+
+@pytest.mark.parametrize("base, new", [("base", "new"), ("base23", "tauhara")])
+def test_new_cheap_generation_never_raises_a_price(gen_runs, base, new):
+    n = gen_runs[new].compare(gen_runs[base]).nodes()
+    assert n["dPrice ($/MWh)"].max() <= TOL and n["dPrice ($/MWh)"].min() < -1

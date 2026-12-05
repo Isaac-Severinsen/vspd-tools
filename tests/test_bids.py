@@ -81,3 +81,17 @@ def test_pnode_records_copy_host_buses_and_factors():
         pnode_records(out, "H DR", "H")
     with pytest.raises(ValueError, match="host"):
         pnode_records({"i_dateTimeNodeBus": nb, "i_dateTimeNodeBusAllocationFactor": af}, "Z DR", "Z")
+
+
+def test_add_offer_records_writes_four_symbols_in_every_case():
+    from vspd_tools.gdx import OFFER_SYMBOLS, add_offer_records
+
+    empty = {s: pd.DataFrame(columns=c) for s, c in OFFER_SYMBOLS.items()}
+    params = pd.DataFrame([("c1", "t1", "dispatchable", 1.0), ("c2", "t2", "dispatchable", 1.0)],
+                          columns=["ca", "dt", "par", "value"])
+    out = add_offer_records(empty, "X NEW", "X NEW", "VSPDT", params, [(20, 0.0), (10, 50.0)])
+    assert out["i_dateTimeOfferNode"].values.tolist() == [["c1", "t1", "X NEW", "X NEW"], ["c2", "t2", "X NEW", "X NEW"]]
+    eo = out["i_dateTimeEnergyOffer"]
+    assert len(eo) == 8 and eo.query("ca == 'c2' and blk == 't2' and cmp == 'price'").value.item() == 50.0
+    with pytest.raises(ValueError, match="already exists"):
+        add_offer_records(out, "X NEW", "X NEW", "VSPDT", params, [(1, 1)])
