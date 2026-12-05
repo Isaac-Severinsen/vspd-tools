@@ -14,11 +14,11 @@ repos:
         language: system
         pass_filenames: false
         stages: [pre-commit]
-      # vSPD end-to-end solves (~1 min, needs GAMS + CPLEX and vspd.toml). Skipped, not failed,
+      # vSPD end-to-end solves, one test file per worker (~2-3 min; needs GAMS + CPLEX and vspd.toml). Skipped, not failed,
       # without vspd.toml; bypass once with  git push --no-verify
       - id: solve-tests
         name: vSPD solve tests
-        entry: pytest -q -m solve
+        entry: pytest -q -m solve -n 4 --dist loadfile
         language: system
         pass_filenames: false
         always_run: true

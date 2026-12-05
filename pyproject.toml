@@ -13,7 +13,7 @@ requires-python = ">=3.11"
 dependencies = ["pandas>=2.0", "gamsapi[transfer]>=48"]
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff", "pre-commit"]
+dev = ["pytest", "pytest-xdist", "ruff", "pre-commit"]
 plots = ["matplotlib"]
 
 [tool.setuptools.packages.find]

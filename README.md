@@ -196,6 +196,7 @@ docs/legacy_audit.md   map of the legacy code this package replaces, and flagged
 ```
 pytest -m "not solve and not network"  # unit tests (no GAMS needed; this is what CI runs)
 pytest                                # everything; GAMS tests use ./vspd.toml or VSPD_CONFIG
+pytest -m solve -n 4 --dist loadfile  # vSPD solves, one test file per worker (~3 min; run on git push)
 pytest -m "not network"               # offline
 ```
 
