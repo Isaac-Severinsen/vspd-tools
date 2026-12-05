@@ -17,12 +17,13 @@ when electricity is dearer (Tiwai).  Relative to the base day its load is theref
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
 import pandas as pd
 
+from . import rebid
 from .changes import DemandChange, DispatchableDemand
 from .config import Config
 from .scenario import HOURS_PER_TP, Result, Scenario
@@ -73,28 +74,32 @@ def bidding_dispatch(res: Result, sites: list[DRSite]) -> pd.DataFrame:
                       for s, pn in zip(sites, pnode_names(sites))], ignore_index=True)
 
 
-def off_market(cfg: Config, day: str | date, sites: list[DRSite], name: str, periods: list[str],
-               first_prices: pd.DataFrame, timeout: float | None = None) -> tuple[Result, pd.DataFrame]:
-    """Solve TP by TP with sites reacting to the previous TP's simulated price at their node.
+@dataclass
+class ReactToLastPrice:
+    """Rebidder (see :mod:`vspd_tools.rebid`): each site is on (+mw) if the last price at its node
+    was below its strike, otherwise curtailed (-curtail_mw).  ``decisions`` logs every choice."""
 
-    first_prices: Period, Node, Price used for the first TP's decision (e.g. base prices).
-    Returns (the TP runs as one Result, decisions: Period, site, last_price, dr_mw).
-    """
-    prev = first_prices[first_prices.Period == periods[0]].set_index("Node")["Price"]
-    parts, decisions = [], []
-    for tp in periods:
-        sc = Scenario(day, [tp])
-        for s in sites:
-            last = float(prev[s.node])
+    sites: list[DRSite]
+    decisions: list[dict] = field(default_factory=list)
+
+    def changes(self, state) -> list[DemandChange]:
+        out = []
+        for s in self.sites:
+            last = float(state.prices[s.node])
             mw = s.mw if last < s.strike else -s.curtail_mw
-            decisions.append({"Period": tp, "site": s.site, "last_price": last, "dr_mw": mw})
+            self.decisions.append({"Period": state.period, "site": s.site, "last_price": last, "dr_mw": mw})
             if mw:
-                sc.add(DemandChange(s.node, mw, period=tp))
-        parts.append(sc.run(cfg, f"{name}_{tp}", timeout=timeout))
-        prev = parts[-1].prices().set_index("Node")["Price"]
-        log.info("off-market %s: %d sites on, mean price %.2f", tp,
-                 sum(d["dr_mw"] > 0 for d in decisions[-len(sites):]), prev.mean())
-    return Result.combine(parts), pd.DataFrame(decisions)
+                out.append(DemandChange(s.node, mw, period=state.period))
+        return out
+
+
+def off_market(cfg: Config, day: str | date, sites: list[DRSite], name: str, base: Result,
+               periods: list[str] | None = None, timeout: float | None = None) -> tuple[Result, pd.DataFrame]:
+    """Solve TP by TP with sites reacting to the previous TP's simulated price at their node
+    (the first TP reacts to the base price).  Returns (result, decisions: Period, site, last_price, dr_mw)."""
+    r = ReactToLastPrice(sites)
+    res = rebid.sequential(cfg, Scenario(day, periods), [r], name, base, timeout=timeout)
+    return res, pd.DataFrame(r.decisions)
 
 
 def compare(base: Result, scenarios: dict[str, tuple[Result, pd.DataFrame]],

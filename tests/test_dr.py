@@ -52,6 +52,15 @@ def test_compare_prices_others_and_dr_savings():
     assert per_tp.query("scenario == 'x'").avg_price.item() == pytest.approx((500 * 120 + 100 * 40) / 600)
 
 
+def test_react_to_last_price_switches_on_below_strike():
+    from vspd_tools.rebid import State
+
+    r = dr.ReactToLastPrice(SITES)
+    ch = r.changes(State("TP3", pd.Series({"A": 200.0, "B": 50.0})))
+    assert ch == [DemandChange("A", -110, "TP3"), DemandChange("B", 10, "TP3")]  # only boiler 2 ($60 > $50) on
+    assert [d["dr_mw"] for d in r.decisions] == [-110, 0, 10]
+
+
 def test_compare_penalises_wrong_way_switching():
     base = pd.DataFrame({"Period": ["TP1"], "Node": ["B"], "Load (MW)": [100.0], "Price": [80.0]})
     disp = pd.DataFrame({"Period": "TP1", "site": ["Boiler 1"], "dr_mw": [20.0]})  # on although $80 > $45

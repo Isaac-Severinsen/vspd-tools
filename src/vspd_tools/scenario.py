@@ -148,6 +148,11 @@ class Result:
         """Per TP and bid: Cleared Bid (MW)."""
         return tp_average(self._with_cases(self.report("BidResults_TP")), ["Bid"], ["Cleared Bid (MW)"])
 
+    @property
+    def periods(self) -> list[str]:
+        """The TPs this result solved, in order."""
+        return sorted(self.prices().Period.unique(), key=lambda p: int(p[2:]))
+
     def compare(self, base: Result) -> Comparison:
         return Comparison(base, self)
 
@@ -171,26 +176,29 @@ def diff(base: pd.DataFrame, other: pd.DataFrame, keys: list[str], cols: list[st
 
 
 class Comparison:
-    """A scenario against its base: every table has base, scenario and difference columns."""
+    """A scenario against its base: every table has base, scenario and difference columns, for
+    the periods both have (a base of the whole day serves a scenario of a few TPs)."""
 
     def __init__(self, base: Result, other: Result):
         self.base, self.other = base, other
 
+    def _diff(self, table: str, keys: list[str], cols: list[str]) -> pd.DataFrame:
+        b, o = getattr(self.base, table)(), getattr(self.other, table)()
+        return diff(b[b.Period.isin(o.Period)], o[o.Period.isin(b.Period)], keys, cols)
+
     def nodes(self, cols=("Load (MW)", "Generation (MW)", "Price ($/MWh)")) -> pd.DataFrame:
         """Per case and node."""
-        k = ["CaseID", "DateTime", "Period", "Node", "mode", "secs"]
-        return diff(self.base.nodes(), self.other.nodes(), k, list(cols))
+        return self._diff("nodes", ["CaseID", "DateTime", "Period", "Node", "mode", "secs"], list(cols))
 
     def prices(self) -> pd.DataFrame:
         """Per TP and node: Price, Price_base, dPrice."""
-        return diff(self.base.prices(), self.other.prices(), ["Period", "Node"], ["Price"])
+        return self._diff("prices", ["Period", "Node"], ["Price"])
 
     def tp_nodes(self) -> pd.DataFrame:
-        return diff(self.base.tp_nodes(), self.other.tp_nodes(), ["Period", "Node"],
-                    ["Load (MW)", "Generation (MW)", "Price"])
+        return self._diff("tp_nodes", ["Period", "Node"], ["Load (MW)", "Generation (MW)", "Price"])
 
     def tp_offers(self) -> pd.DataFrame:
-        return diff(self.base.tp_offers(), self.other.tp_offers(), ["Period", "Offer"], ["Generation (MW)"])
+        return self._diff("tp_offers", ["Period", "Offer"], ["Generation (MW)"])
 
     def load_cost(self) -> pd.DataFrame:
         """Per TP: what the base day's load pays at base and at scenario prices ($), and the

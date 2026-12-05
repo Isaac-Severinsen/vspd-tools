@@ -35,7 +35,7 @@ def main() -> None:
 
     base = Scenario(a.day, periods).run(cfg, f"dr_{tag}_base")
     bid = dr.bidding_scenario(a.day, sites, periods).run(cfg, f"dr_{tag}_bidding")
-    off, off_dec = dr.off_market(cfg, a.day, sites, f"dr_{tag}_offmarket", periods, base.prices(), timeout=600)
+    off, off_dec = dr.off_market(cfg, a.day, sites, f"dr_{tag}_offmarket", base, periods, timeout=600)
 
     per_tp, tot = dr.compare(base, {"bidding": (bid, dr.bidding_dispatch(bid, sites)),
                                     "off-market": (off, off_dec)}, sites)

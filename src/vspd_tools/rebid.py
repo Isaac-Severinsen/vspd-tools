@@ -1,0 +1,82 @@
+"""Rebidding: solve a day TP by TP, letting rebidders change offers, bids or demand from what
+has happened so far in the simulation (prices, lake storage, their own memory).
+
+A rebidder is any object with ``changes(state) -> list[Change]``.  It is called before each TP
+is solved, and what it returns is added to the scenario's own changes for that TP only.  It may
+keep its own records (e.g. a log of decisions) on itself.  Example, a hydro station offering
+dearer as its lake falls (the shape of the user's water-value fits)::
+
+    class WaterValue:
+        def changes(self, state):
+            price = 150 - 2 * state.dstorage.get("Waitaki", 0)  # $/MWh, +$2 per GWh drawn down
+            return [OfferChange("BEN2202 BEN0", 3, price=price, period=state.period)]
+
+    res = rebid.sequential(cfg, Scenario(day, periods).add(...), [WaterValue()], "wv", base)
+
+Methods by other people only need to provide ``changes``.  Each TP is a separate vSPD run, and
+runs take about 15 s each, so a whole day takes about 12 minutes.
+"""
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from typing import Protocol
+
+import pandas as pd
+
+from . import hydro
+from .changes import Change
+from .config import Config
+from .scenario import Result, Scenario
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class State:
+    """What a rebidder sees before ``period`` is solved.
+
+    prices:   last solved TP's price by node ($/MWh); before the first TP, the base's prices
+              for that TP (what a participant would have seen in reality).
+    dstorage: change in lake storage vs base so far, GWh by scheme (+ = water kept).
+    storage:  start-of-day storage plus dstorage, if ``storage_start`` was given.
+    results:  the TPs solved so far, as one Result (None before the first).
+    """
+
+    period: str
+    prices: pd.Series
+    dstorage: dict[str, float] = field(default_factory=dict)
+    storage: dict[str, float] | None = None
+    results: Result | None = None
+
+
+class Rebidder(Protocol):
+    def changes(self, state: State) -> list[Change]: ...
+
+
+def sequential(cfg: Config, scenario: Scenario, rebidders: list[Rebidder], name: str, base: Result,
+               storage_start: dict[str, float] | None = None, timeout: float | None = None) -> Result:
+    """Solve ``scenario`` TP by TP (runs ``<name>_<TP>``) with ``rebidders`` reacting.
+
+    base: the base run of the same day, for the first TP's prices and for storage.  Without
+          ``scenario.periods``, the periods the base solved are solved.
+    storage_start: GWh by scheme at the start of the day (e.g. ``hydro.read_storage(...).loc[day]``).
+    """
+    periods = scenario.periods or base.periods
+    bp = base.prices()
+    state = State(periods[0], bp[bp.Period == periods[0]].set_index("Node")["Price"])
+    parts: list[Result] = []
+    for tp in periods:
+        state.period = tp
+        extra = [c for r in rebidders for c in r.changes(state)]
+        sc = Scenario(scenario.day, [tp], scenario.settings).add(*scenario.changes, *extra)
+        parts.append(sc.run(cfg, f"{name}_{tp}", timeout=timeout))
+        state.results = Result.combine(parts)
+        state.prices = parts[-1].prices().set_index("Node")["Price"]
+        for k, v in hydro.storage_change(parts[-1].compare(base)).groupby("scheme")["dGWh"].sum().items():
+            state.dstorage[k] = state.dstorage.get(k, 0.0) + v
+        if storage_start is not None:
+            state.storage = {k: v + state.dstorage.get(k, 0.0) for k, v in storage_start.items()}
+        log.info("%s %s: mean price %.2f, storage change %s GWh", name, tp, state.prices.mean(),
+                 {k: round(v, 3) for k, v in state.dstorage.items()})
+    return state.results

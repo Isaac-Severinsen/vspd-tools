@@ -34,3 +34,17 @@ def test_read_storage_sums_lakes_per_scheme(tmp_path):
     pd.DataFrame([{"Date": "21/03/2025", **cols}]).to_csv(tmp_path / "s.csv", index=False)
     s = hydro.read_storage(tmp_path / "s.csv")
     assert s.loc["2025-03-21", "Waitaki"] == 3 and s.loc["2025-03-21", "Waikaremoana"] == 1
+
+
+def test_comparison_plot(tmp_path):
+    pytest.importorskip("matplotlib")
+    import matplotlib
+
+    matplotlib.use("Agg")
+    from vspd_tools.plots import comparison
+
+    cmp = FakeComparison([("TP1", "BEN2202 BEN0", -10.0), ("TP2", "BEN2202 BEN0", 5.0)])
+    cmp.load_cost = lambda: pd.DataFrame({"Period": ["TP1", "TP2"], "avg_price_base": [100.0, 300.0],
+                                          "avg_price": [90.0, 250.0]})
+    comparison(cmp, tmp_path / "c.png", "t")
+    assert (tmp_path / "c.png").stat().st_size > 1000

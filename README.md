@@ -91,6 +91,42 @@ the node's demand. `DemandChange` handles this: an increase is added there as a 
 `<node>_VSPDT` at $999,999 (always cleared, like fixed load); a decrease scales the node's bids
 down. It logs a warning saying how much of the day's pricing time this affects.
 
+## Comparing with the base
+
+vSPD is useful as a counterfactual, so every scenario is read against a base run of the same
+day. `res.compare(base)` returns a `Comparison`; each table has the scenario value, `<col>_base`
+and `d<col>`, for the periods both runs solved:
+
+| Method | Rows |
+|---|---|
+| `nodes()` | case, node: load, generation, price |
+| `prices()` | TP, node: final-pricing-style price (cases weighted by the seconds they priced) |
+| `tp_nodes()`, `tp_offers()` | TP, node or offer: load, generation, price (seconds-weighted) |
+| `load_cost()` | TP: what the base day's load pays at base and at scenario prices |
+
+A new pnode or offer counts as 0 MW in the base. With `pip install -e .[plots]`,
+`plots.comparison(cmp, "out.png")` draws the load-weighted price against the base, and the change in
+lake storage.
+
+### Lake storage
+
+Generation that a change defers or induces includes hydro, and that is water kept in or taken from
+the lakes. `hydro.storage_change(cmp)` gives the change in storage per TP and in total since the
+first TP, in GWh by scheme (Clutha, Manapōuri, Waitaki, Waikaremoana, Waikato): minus the change in
+the scheme's hydro generation. This is exact when a whole cascade changes together. When it does
+not, the difference sits in intermediate lakes (e.g. Benmore), which this does not track. Storage is
+accounting only: vSPD solves each interval on its own and does not see it, unless a rebidder uses
+it. `hydro.read_storage(path)` reads daily lake storage (GWh) for rebidders that need levels.
+
+## Rebidding
+
+`rebid.sequential(cfg, scenario, rebidders, name, base)` solves a day one trading period at a time.
+Before each period it asks every rebidder for changes: any object with `changes(state)`, where
+`state` holds the period, the last solved prices by node, the change in lake storage so far, and the
+results so far. Rebidding methods written by other people plug in the same way. The off-market DR
+below is one rebidder (`dr.ReactToLastPrice`). A water-value rebidder that prices hydro offers from
+`state.dstorage` is sketched in `rebid.py`. A day takes about 12 minutes (one vSPD run per period).
+
 ## Demand response: bidding vs reacting to last period's price
 
 `vspd_tools.dr` compares two ways the same industrial DR sites (`examples/dr_sites.csv`:
@@ -99,7 +135,7 @@ node, flexible MW, strike price = cost of the alternative fuel) can behave:
 * **bidding**: each site bids its flexible MW at its strike price (`DispatchableDemand`), so
   vSPD dispatches it against the price it sets itself;
 * **off-market**: each site switches on if the price at its node in the *previous* trading
-  period of the same simulation was below its strike (solved period by period, ~15 s each).
+  period of the same simulation was below its strike (a rebidder, solved period by period).
 
 ```
 python examples/dr_comparison.py --day 2023-11-01
@@ -147,6 +183,8 @@ src/vspd_tools/
   inputs.py     read-only view of an input GDX (cases, nodes, NCL nodes, bids) for validation
   changes.py    scenario changes
   scenario.py   Scenario, Result, Comparison
+  hydro.py      lake storage change by scheme
+  rebid.py      period-by-period solves with pluggable rebidders
   dr.py         demand response: bidding vs reacting to last price
   plots.py      charts (optional extra)
 examples/dr_comparison.py
