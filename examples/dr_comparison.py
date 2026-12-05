@@ -41,6 +41,12 @@ def main() -> None:
                                                 "off-market": (off_tp, off_dec)}, sites)
     per_tp.to_csv(cfg.runs_dir / f"dr_{tag}_per_tp.csv", index=False)
     tot.to_csv(cfg.runs_dir / f"dr_{tag}_totals.csv")
+    try:
+        from vspd_tools.plots import dr_comparison
+
+        dr_comparison(per_tp, cfg.runs_dir / f"dr_{tag}.png", f"{a.day}: DR sites bidding vs reacting to last TP price")
+    except ImportError:
+        print("pip install vspd-tools[plots] for a chart")
     pd.set_option("display.width", 200)
     print("\nper TP (load-weighted average price $/MWh, DR MW):")
     print(per_tp.pivot(index="Period", columns="scenario", values=["avg_price", "dr_mw"])

@@ -43,3 +43,16 @@ def test_compare_penalises_wrong_way_switching():
     disp = pd.DataFrame({"Period": "TP1", "site": ["Boiler 1"], "dr_mw": [20.0]})  # on although $80 > $45
     _, tot = dr.compare(base, {"x": (base, disp)}, SITES)
     assert tot.loc["x", "dr_saving"] == pytest.approx(20 * (45 - 80) * 0.5)
+
+
+def test_dr_comparison_plot(tmp_path):
+    pytest.importorskip("matplotlib")
+    import matplotlib
+
+    matplotlib.use("Agg")
+    from vspd_tools.plots import dr_comparison
+
+    per_tp = pd.DataFrame({"Period": ["TP1", "TP2"] * 2, "scenario": ["base"] * 2 + ["bidding"] * 2,
+                           "avg_price": [100, 200, 90, 150], "dr_mw": [0, 0, 10, -5]})
+    dr_comparison(per_tp, tmp_path / "x.png", "t")
+    assert (tmp_path / "x.png").stat().st_size > 1000

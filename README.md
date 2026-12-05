@@ -104,6 +104,9 @@ node, flexible MW, strike price = cost of the alternative fuel) can behave:
 python examples/dr_comparison.py --day 2023-11-01
 ```
 
+With `pip install -e .[plots]` it also saves `dr_<day>.png` (prices and DR MW per period) to the
+runs folder.
+
 It reports prices per period and, for the day, what everyone else pays for the base day's
 load at the new prices, and what the DR sites save against their alternative fuel. On 1 Nov 2023
 (TP1-48), bidding lowered everyone else's cost by $0.49M and the sites saved $46k; reacting to
