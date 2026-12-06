@@ -98,8 +98,13 @@ class Inputs:
         return self.records("i_dateTimeEnergyBid", ["ca", "dt", "bd", "blk", "cmp", "value"])
 
     @cached_property
+    def offer_parameters(self) -> pd.DataFrame:
+        """Offer parameters: ca, dt, o, par (e.g. 'resrvGenMax', 'rampUpRate'), value."""
+        return self.records("i_dateTimeOfferParameter", ["ca", "dt", "o", "par", "value"])
+
+    @cached_property
     def offer_parameter_names(self) -> set[str]:
-        return set(self.records("i_dateTimeOfferParameter", ["ca", "dt", "o", "par", "value"]).par)
+        return set(self.offer_parameters.par)
 
     @cached_property
     def branches(self) -> set[str]:

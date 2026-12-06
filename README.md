@@ -59,6 +59,7 @@ Changes (every one takes `period="All"` or a trading period such as `"TP12"`):
 | `ConstraintLimit(constraint, mw)` | limit of a branch group constraint (e.g. a stability limit) | override |
 | `DispatchableDemand(node, [(mw, price), ...], name=)` | new flexible load (DR plant) bidding at a node, on its own pnode `<node> DR` | GDX |
 | `NewGenerator(node, [(mw, price), ...], name=, intermittent=, profile=)` | new generator offering at a node, on its own pnode `<node> NEW` | GDX |
+| `FuelCostOffers(fuel_price, plants=LNG, basis='srmc')` | thermal units offer all their capacity at cost for a fuel price ($/GJ) | override |
 
 `DispatchableDemand` copies how SolarZero's `STK0331 SZR0` appears in the GDX: a new pnode on
 the host node's bus with its own dispatchable bid, in every case (RTD and PRSS). The host node's
@@ -71,6 +72,18 @@ offer is attached to it. To add a unit beside an existing generator, give its pn
 (e.g. Ngāwhā's uplift: `NewGenerator('KOE1101 NGB0', [(32, 0.01)], name='KOE1101 NGB1')`).
 `risk_generator=True` lets a large unit set the island's reserve requirement. No reserve offers
 are written.
+
+`FuelCostOffers` is for fuel in unlimited volume at a fixed price, e.g. LNG at $50/GJ:
+`FuelCostOffers(50)`. Each unit offers its capacity (largest `resrvGenMax` that day) in one
+tranche at its SRMC (heat rate × fuel price + VOM) or, with `basis='lrmc'`, its LRMC (plus fixed
+O&M and a capital annuity over a capacity factor). The default plants (`thermal.LNG`) are Huntly
+1, 2, 4, 5 and 6, the Stratford peakers, McKee and Junction Road; TCC is not included.
+`thermal.costs(50)` tabulates the costs, from MBIE's 2020 thermal stack update (WSP) and the
+EA's SRMC method (see `thermal.py` for sources and assumptions; McKee's and Junction Road's heat
+rates are assumed equal to Stratford's). Units that offered no MW that day stay out. Ramp limits
+are lifted (`free_ramp=True`), because vSPD starts each interval from the unit's actual output and
+a unit that was off would otherwise reach only a few MW. vSPD has no unit commitment, so a
+Rankine unit can also stop at once, which it cannot in reality.
 
 Overrides *replace* values. A value of 0 (e.g. a $0 tranche) is written as EPS so vSPD applies
 it. `run(..., timeout=300)` stops a run that is taking too long: vSPD re-solves an interval as a
@@ -112,11 +125,15 @@ lake storage.
 
 Generation that a change defers or induces includes hydro, and that is water kept in or taken from
 the lakes. `hydro.storage_change(cmp)` gives the change in storage per TP and in total since the
-first TP, in GWh by scheme (Clutha, Manapōuri, Waitaki, Waikaremoana, Waikato): minus the change in
-the scheme's hydro generation. This is exact when a whole cascade changes together. When it does
-not, the difference sits in intermediate lakes (e.g. Benmore), which this does not track. Storage is
-accounting only: vSPD solves each interval on its own and does not see it, unless a rebidder uses
-it. `hydro.read_storage(path)` reads daily lake storage (GWh) for rebidders that need levels.
+first TP, in GWh, as minus the change in hydro generation. Each row is a lake with its scheme:
+every market hydro station is tagged with the lake or headpond it draws from (Benmore, Pukaki,
+Cobb, Matahina, Mahinerangi, ...), and each lake with its scheme (Waitaki, Rangitaiki, Waipori,
+...); see `hydro.STATIONS` and `hydro.LAKES`. `storage_change(cmp, by='scheme')` sums by scheme,
+which is exact when a whole cascade changes together. A lake's GWh are counted at its own
+station only, although water kept in Benmore would also generate at Aviemore and Waitaki.
+Storage is accounting only: vSPD solves each interval on its own and does not see it, unless a
+rebidder uses it. `hydro.read_storage(path)` reads daily storage (GWh) by lake for rebidders that
+need levels, and `hydro.by_scheme(...)` sums lakes by scheme.
 
 ## Rebidding
 
@@ -183,7 +200,8 @@ src/vspd_tools/
   inputs.py     read-only view of an input GDX (cases, nodes, NCL nodes, bids) for validation
   changes.py    scenario changes
   scenario.py   Scenario, Result, Comparison
-  hydro.py      lake storage change by scheme
+  hydro.py      lake storage change by lake and scheme
+  thermal.py    thermal plant costs (SRMC, LRMC), FuelCostOffers
   rebid.py      period-by-period solves with pluggable rebidders
   dr.py         demand response: bidding vs reacting to last price
   plots.py      charts (optional extra)
