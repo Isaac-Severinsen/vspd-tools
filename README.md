@@ -57,6 +57,8 @@ Changes (every one takes `period="All"` or a trading period such as `"TP12"`):
 | `BranchLimit(branch, mw)` or `(branch, forward=, backward=)` | branch capacity, MW | override |
 | `BranchOutage(branch)` | take a branch out of service | override |
 | `ConstraintLimit(constraint, mw)` | limit of a branch group constraint (e.g. a stability limit) | override |
+| `BranchUpgrade(branch, factor=2)` | upgrade a line or transformer as `factor` parallel circuits (capacity ×, impedance ÷) | GDX |
+| `NewBranch(name, from_node, to_node, capacity, resistance, reactance)` | new line or transformer (per unit on 100 MVA) | GDX |
 | `DispatchableDemand(node, [(mw, price), ...], name=)` | new flexible load (DR plant) bidding at a node, on its own pnode `<node> DR` | GDX |
 | `NewGenerator(node, [(mw, price), ...], name=, intermittent=, profile=)` | new generator offering at a node, on its own pnode `<node> NEW` | GDX |
 | `FuelCostOffers(fuel_price, plants=LNG, basis='srmc')` | thermal units offer all their capacity at cost for a fuel price ($/GJ) | override |
@@ -145,6 +147,44 @@ Storage is accounting only: vSPD solves each interval on its own and does not se
 rebidder uses it. `hydro.read_storage(path)` reads daily storage (GWh) by lake for rebidders that
 need levels, and `hydro.by_scheme(...)` sums lakes by scheme.
 
+## Grid planning
+
+Every line, transformer (each winding of a three-winding one) and HVDC pole is a branch in vSPD.
+`grid.branches(inputs)` lists them with buses, kind (line, transformer, HVDC; transformers by their
+names, `<SUB>_T<n>.<winding>`), capacity, resistance and susceptance. `BranchUpgrade` scales a branch
+as if circuits were added in parallel, so it also attracts more flow; `BranchLimit` changes the
+rating alone. `NewBranch` adds a line or transformer between two nodes' main buses.
+
+Ratings are seldom what limits the NZ grid: security constraints (branch group constraints such as
+`SOUTHLAND_STABILITY_P_1D` or `RDF_T3&T4_P_1`) are. On the days tested no branch reached its rating,
+while constraints bound. `grid.constraints_on(inputs, branch)` lists the constraints on a branch
+(an upgrade warns about them), and `ConstraintLimit` changes one. New branches are in no constraint.
+
+## Reading the output
+
+`analysis.binding(res)` lists, per case, the branches, branch constraints and market node constraints
+with a non-zero shadow price ($/MWh: what one more MW of limit is worth for an hour).
+
+`analysis.marginal(res)` finds the offers that set prices, as vSPD does not report them: every offer
+dispatched part way into a tranche, and `sets_price` where its node price equals that tranche's price.
+Wind and solar held at their forecast are partly dispatched but not at their offer price. An offer
+also carrying reserve can be marginal above its offer price and is not flagged. Offers come from the
+input GDX, so use it on base runs or runs with GDX-route changes only.
+
+vSPD solves only what a Pricing GDX holds: the RTD and PRSS cases used in final pricing. SPD's other
+schedules (NRSS, NRSL, PRSL, and PRSS runs not used in pricing) are not published as vSPD inputs, so
+they cannot be re-solved; `emi.forecast_prices('NRSL', day, data_dir)` reads their published prices.
+
+### Block dispatch
+
+Under block dispatch the system operator dispatches a group of stations together and the owner
+meets the total from any of them. `analysis.block_dispatch(base)` compares, per hydro block (scheme
+and trader) and RTD interval, what vSPD dispatched with what each station then generated (the next
+interval's `initialMW`, the telemetered output): MW `reallocated` between stations while the block
+meets its total, and the number of stations dispatched part way. On 22 Aug and 19 Oct 2025 Mercury's
+Waikato stations moved about 50 MW between stations in 98% of intervals, Meridian's Waitaki stations
+about 20-30 MW (36-48% of intervals over 10 MW); other owners about 0.
+
 ## Rebidding
 
 `rebid.sequential(cfg, scenario, rebidders, name, base)` solves a day one trading period at a time.
@@ -213,6 +253,8 @@ src/vspd_tools/
   hydro.py      lake storage change by lake and scheme
   thermal.py    thermal plant costs (SRMC, LRMC), FuelCostOffers
   pumped.py     PumpedHydro (pumped storage, e.g. Onslow)
+  grid.py       branch table, constraints on a branch, BranchUpgrade, NewBranch
+  analysis.py   binding constraints, price-setting offers, block dispatch
   rebid.py      period-by-period solves with pluggable rebidders
   dr.py         demand response: bidding vs reacting to last price
   plots.py      charts (optional extra)

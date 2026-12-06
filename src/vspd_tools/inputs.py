@@ -107,8 +107,28 @@ class Inputs:
         return set(self.offer_parameters.par)
 
     @cached_property
+    def branch_defn(self) -> pd.DataFrame:
+        """Branches (lines, transformers, HVDC): ca, dt, br, b1 (from bus), b2 (to bus)."""
+        return self.records("i_dateTimeBranchDefn", ["ca", "dt", "br", "b1", "b2"])
+
+    @cached_property
     def branches(self) -> set[str]:
-        return set(self.records("i_dateTimeBranchDefn", ["ca", "dt", "br", "b1", "b2"]).br)
+        return set(self.branch_defn.br)
+
+    @cached_property
+    def branch_parameters(self) -> pd.DataFrame:
+        """ca, dt, br, par (forwardCap, backwardCap, resistance, susceptance, ...), value."""
+        return self.records("i_dateTimeBranchParameter", ["ca", "dt", "br", "par", "value"])
+
+    @cached_property
+    def branch_constraint_factors(self) -> pd.DataFrame:
+        """ca, dt, c (branch group constraint), br, value (factor on the branch flow)."""
+        return self.records("i_dateTimeBranchConstraintFactors", ["ca", "dt", "c", "br", "value"])
+
+    @cached_property
+    def node_bus_factors(self) -> pd.DataFrame:
+        """ca, dt, n, b, value (share of the node's load or generation at the bus)."""
+        return self.records("i_dateTimeNodeBusAllocationFactor", ["ca", "dt", "n", "b", "value"])
 
     @cached_property
     def branch_constraints(self) -> set[str]:

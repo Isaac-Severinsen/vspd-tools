@@ -106,3 +106,33 @@ def find_local(data_dir: str | Path, day: date) -> Path:
     if not hits:
         raise FileNotFoundError(f"no GDX for {day} in {folder}")
     return Path(pick_archive_file(hits))
+
+
+# --------------------------------------------------------------------------- forecast schedules
+# vSPD can only solve what a GDX holds: the RTD and PRSS cases used in final pricing.  SPD's
+# forecast schedules (NRSS, NRSL: non-response, short and long; PRSS, PRSL: price-responsive) are
+# published as prices, one zip per day, one CSV per run: node, date, TP, price, run time, ...
+FORECAST_PREFIX = "Datasets/Wholesale/ForecastPrices"
+SCHEDULES = ("NRSS", "NRSL", "PRSS", "PRSL")
+
+
+def forecast_prices(schedule: str, day: date, data_dir: str | Path):
+    """Published prices of SPD forecast ``schedule`` runs made on ``day`` (downloaded once to
+    ``<data_dir>/Forecast/``): Node, Date, Period, Price, RunTime; one row per run, node and TP."""
+    import zipfile
+
+    import pandas as pd
+
+    if schedule not in SCHEDULES:
+        raise ValueError(f"schedule must be one of {SCHEDULES}")
+    name = f"{schedule}{day:%Y%m%d}.zip"
+    dest = Path(data_dir) / "Forecast" / schedule / name
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        urllib.request.urlretrieve(f"{BLOB}/{FORECAST_PREFIX}/{schedule}/{day.year}/{name}", dest)
+    cols = ["Node", "Date", "TP", "Price", "RunTime"]
+    with zipfile.ZipFile(dest) as z:
+        df = pd.concat([pd.read_csv(z.open(n), header=None, usecols=range(5), names=cols) for n in z.namelist()],
+                       ignore_index=True)
+    return df.assign(Date=pd.to_datetime(df.Date, dayfirst=True), RunTime=pd.to_datetime(df.RunTime, dayfirst=True),
+                     Period="TP" + df.TP.astype(str)).drop(columns="TP")[["Node", "Date", "Period", "Price", "RunTime"]]

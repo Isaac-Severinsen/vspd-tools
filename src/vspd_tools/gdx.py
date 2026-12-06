@@ -128,14 +128,20 @@ BID_SYMBOLS: dict[str, list[str]] = {
 }
 
 
+def records(c, sym: str, cols: list[str]) -> pd.DataFrame:
+    """Records of ``sym`` in a loaded container with columns ``cols``; labels as str."""
+    r = c[sym].records
+    r = pd.DataFrame(columns=cols) if r is None else r.iloc[:, :len(cols)].set_axis(cols, axis=1)
+    return r.astype({k: str for k in cols if k != "value"})
+
+
+def set_records(c, sym: str, df: pd.DataFrame) -> None:
+    c[sym].setRecords(df.reset_index(drop=True))
+
+
 def bid_records(c) -> dict[str, pd.DataFrame]:
     """The bid symbols of a loaded container as DataFrames with the columns of BID_SYMBOLS."""
-    out = {}
-    for sym, cols in BID_SYMBOLS.items():
-        r = c[sym].records
-        r = pd.DataFrame(columns=cols) if r is None else r.iloc[:, :len(cols)].set_axis(cols, axis=1)
-        out[sym] = r.astype({k: str for k in cols if k != "value"})
-    return out
+    return {sym: records(c, sym, cols) for sym, cols in BID_SYMBOLS.items()}
 
 
 def set_bid_records(c, recs: dict[str, pd.DataFrame]) -> None:
