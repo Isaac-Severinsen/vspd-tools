@@ -19,3 +19,19 @@ def test_diff_matches_rows_and_treats_new_rows_as_zero_mw():
     assert d.loc["B DR", "dLoad (MW)"] == 20 and pd.isna(d.loc["B DR", "dPrice"])  # no base price
     with pytest.raises(pd.errors.MergeError):
         diff(base, pd.concat([other, other]), ["Node"], ["Price"])
+
+
+def test_result_load_reads_manifests(tmp_path):
+    import json
+    from types import SimpleNamespace
+
+    from vspd_tools import Result
+
+    root = tmp_path / "r1"
+    root.mkdir()
+    (root / "run.json").write_text(json.dumps({"name": "r1", "root": "elsewhere", "inputs": ["x.gdx"],
+                                               "override": None, "settings": {}, "returncode": 0, "seconds": 1.0}))
+    (root / "scenario.json").write_text(json.dumps({"source_gdx": "Pricing_20251019.gdx", "warnings": ["w"]}))
+    r = Result.load(SimpleNamespace(runs_dir=tmp_path, gams_dir="g"), "r1")
+    assert r.runs[0].root == root and r.runs[0].output_dir == root / "Output" / "r1"
+    assert r.inputs.path.name == "Pricing_20251019.gdx" and r.warnings == ["w"]

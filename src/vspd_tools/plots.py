@@ -12,12 +12,17 @@ SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600"]
 TEXT, GRID = "#191919", "#e6e6e6"
 
 
-def _log_dollars(ax):
+def _price_axis(ax, prices):
+    """$ ticks; log scale when prices span more than 10x (spikes), else linear (e.g. near $0)."""
     from matplotlib.ticker import FuncFormatter
 
-    ax.set_yscale("log")
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"${v:,.0f}"))
-    ax.yaxis.set_minor_formatter(FuncFormatter(lambda v, _: f"${v:,.0f}" if str(int(v))[0] in "25" else ""))
+    lo, hi = prices.min(), prices.max()
+    log = lo >= 1 and hi / lo > 10
+    if log:
+        ax.set_yscale("log")
+        ax.yaxis.set_minor_formatter(FuncFormatter(lambda v, _: f"${v:,.0f}" if str(int(v))[0] in "25" else ""))
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"${v:,.0f}" if hi >= 20 else f"${v:,.1f}"))
+    ax.set_ylabel("Price, load-weighted ($/MWh" + (", log)" if log else ")"), color=TEXT)
 
 
 def _style(ax):
@@ -45,8 +50,7 @@ def dr_comparison(per_tp: pd.DataFrame, path: str | Path | None = None, title: s
         ax1.plot(s.tp, s.avg_price, color=colors[lab], lw=2, ls="--" if lab == "base" else "-", label=lab)
         if lab != "base":
             ax2.step(s.tp, s.dr_mw, where="mid", color=colors[lab], lw=2, label=lab)
-    _log_dollars(ax1)
-    ax1.set_ylabel("Price, load-weighted ($/MWh, log)", color=TEXT)
+    _price_axis(ax1, d.avg_price)
     ax2.axhline(0, color="#999999", lw=0.8)
     ax2.set_ylabel("DR sites, net MW\n(+ on, − curtailed)", color=TEXT)
     ax2.set_xlabel("Trading period", color=TEXT)
@@ -74,8 +78,7 @@ def comparison(cmp, path: str | Path | None = None, title: str = ""):
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(9, 6.5), sharex=True, height_ratios=[3, 2])
     ax1.plot(lc.tp, lc.avg_price_base, color=BASE, lw=2, ls="--", label="base")
     ax1.plot(lc.tp, lc.avg_price, color=SERIES[0], lw=2, label="scenario")
-    _log_dollars(ax1)
-    ax1.set_ylabel("Price, load-weighted ($/MWh, log)", color=TEXT)
+    _price_axis(ax1, pd.concat([lc.avg_price_base, lc.avg_price]))
     schemes = sorted(st.scheme.unique(), key=lambda s: -st[st.scheme == s]["dGWh"].abs().sum())
     for i, s in enumerate(schemes[:len(SERIES)]):  # largest changes; the rest are small
         x = st[st.scheme == s].sort_values("tp")

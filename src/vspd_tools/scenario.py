@@ -112,6 +112,14 @@ class Result:
         self.runs, self.inputs, self.warnings = runs, inputs, warnings or []
 
     @classmethod
+    def load(cls, cfg: Config, name: str) -> Result:
+        """A finished run in ``cfg.runs_dir``, written by :meth:`Scenario.run`, without solving it again."""
+        root = Path(cfg.runs_dir) / name
+        meta = json.loads((root / "scenario.json").read_text())
+        run = Run(**{**json.loads((root / "run.json").read_text()), "root": root})
+        return cls([run], Inputs(meta["source_gdx"], cfg.gams_dir), meta["warnings"])
+
+    @classmethod
     def combine(cls, parts: list[Result]) -> Result:
         """One result from runs of different periods of the same day (e.g. solved TP by TP)."""
         return cls([r for p in parts for r in p.runs], parts[0].inputs, [w for p in parts for w in p.warnings])
