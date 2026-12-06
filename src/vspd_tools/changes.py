@@ -326,7 +326,8 @@ class NewGenerator(Change):
     profile: MW available per TP (e.g. {'TP1': 12.3, ...}, from renewables ninja), intermittent
         only; TPs not given get the full capacity.  Becomes potentialMW in every case of the TP.
     initial_mw: output at the start of each interval (vSPD ramps from it); default: the MW
-        available.  ramp_rate: MW/h, 9999 = unlimited (as for most wind farms in the GDX).
+        available.  ramp_rate: MW/h; the default, 100,000, never binds (a unit can move 8,333 MW in a
+        5-minute interval).  The GDX's own 9,999 lets a unit move only 833 MW per interval.
     risk_generator: may set the island's reserve requirement, as large units (Tauhara, Huntly) do.
     """
 
@@ -336,7 +337,7 @@ class NewGenerator(Change):
     intermittent: bool = False
     profile: dict[str, float] | None = None
     initial_mw: float | None = None
-    ramp_rate: float = 9999.0
+    ramp_rate: float = 1e5
     risk_generator: bool = False
     trader: str = LOAD_BID_TRADER
 

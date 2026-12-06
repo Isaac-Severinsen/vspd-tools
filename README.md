@@ -97,8 +97,12 @@ changed. The pump is a dispatchable bid and the generator an offer, each on its 
 (`ROX2201 ONSP`, `ROX2201 ONS0`), so vSPD decides which runs from the node price.
 `ph.storage(res)` follows the reservoir per TP (GWh it can generate). vSPD does not see the
 reservoir, so the MW are capped where a whole day would overfill or empty it; chain days with
-`start_full`. Water released downstream (Lake Roxburgh) is not added to Roxburgh station. See
-`examples/onslow.py`.
+`start_full`. `downstream=` couples a station below that shares the water: Onslow pumps from
+and releases into Lake Roxburgh, so with `downstream=47/600` (Roxburgh's head over Onslow's,
+approximate) the offer includes Roxburgh's extra output from the released water, and the bid
+includes Roxburgh's output lost to pumping. This assumes the headpond passes the water on within
+the trading period and Roxburgh has room for it. Where Roxburgh is spilling, pumping costs it
+nothing, so the bid is then overstated. See `examples/onslow.py`.
 
 Overrides *replace* values. A value of 0 (e.g. a $0 tranche) is written as EPS so vSPD applies
 it. `run(..., timeout=300)` stops a run that is taking too long: vSPD re-solves an interval as a

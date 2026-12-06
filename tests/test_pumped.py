@@ -37,3 +37,13 @@ def test_names_and_threshold_check():
     assert (ph.offer, ph.bid, ph.start_gwh) == ("ROX2201 ONS0", "ROX2201 ONSP", 9000)
     with pytest.raises(ValueError, match="below"):
         PumpedHydro("ROX2201", pump_below=300).validate(None)
+
+
+def test_downstream_station_adds_to_offer_and_bid_but_not_to_storage():
+    ph = PumpedHydro("ROX2201", downstream=0.1)
+    gen, dr = ph._parts()
+    assert gen.tranches == [(1100.0, 200.0)] and dr.tranches == [(1000 * (1 + 0.1 * 0.85), 15.0)]
+    s = ph.storage(FakeResult([1085.0, 0.0], [0.0, 1100.0])).set_index("Period")
+    assert s["Pump (MW)"].tolist() == pytest.approx([1000, 0]) and s["Generation (MW)"].tolist() == pytest.approx([0, 1000])
+    assert s["Downstream (MW)"].tolist() == pytest.approx([-85, 100])
+    assert s.loc["TP2", "Storage (GWh)"] == pytest.approx(9000 + 0.425 - 0.5)

@@ -5,14 +5,20 @@
 
 Prints the reservoir through the day, prices and other lakes' storage vs base.  Every
 PumpedHydro parameter (MW, prices, efficiency, size) can be changed below.
+
+Onslow pumps from and releases into Lake Roxburgh, so its water also passes Roxburgh station:
+ROXBURGH is about Roxburgh's head (~47 m) over Onslow's (~600 m: Lake Onslow at ~700 m above sea
+level, Lake Roxburgh at ~130 m; the University of Canterbury quotes ~650 m), both approximate.
 """
 from common import base, setup, summary
 
 from vspd_tools import PumpedHydro, Scenario, hydro
 
+ROXBURGH = 47 / 600  # MWh at Roxburgh from the water of 1 MWh of Onslow storage
+
 a, cfg, periods, tag = setup(__doc__, "2025-10-19", start=(float, 0.75, "reservoir fraction full at the start"))
 onslow = PumpedHydro("ROX2201", pump_mw=1000, gen_mw=1000, pump_below=15, generate_above=200,
-                     capacity_gwh=12000, start_full=a.start, pump_efficiency=0.85)
+                     capacity_gwh=12000, start_full=a.start, pump_efficiency=0.85, downstream=ROXBURGH)
 b = base(cfg, a.day, periods, tag)
 res = Scenario(a.day, periods).add(onslow).run(cfg, f"onslow_{tag}")
 

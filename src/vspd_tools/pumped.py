@@ -6,8 +6,15 @@ clears below ``pump_below`` and the generator's offer above ``generate_above``. 
 accounting (GWh of electricity it can generate): + pumped MWh x pump efficiency, - generated MWh /
 generation efficiency.  vSPD does not see it, so the MW are capped for the run where a whole day
 at full pumping or generating would overfill or empty it.  Chain days by starting the next day at
-the last day's storage.  Water released into the river below (e.g. Lake Roxburgh) is not added
-to the stations downstream.
+the last day's storage.
+
+``downstream``: the scheme pumps from and releases into the river at a station's headpond (Onslow:
+Lake Roxburgh), so water released also passes that station, and water pumped is lost to it.  It is
+the MWh that station makes from the water of one MWh of storage (about its head / the scheme's
+head).  With both at the same node, the offer adds that station's extra output (gen x (1 +
+downstream / gen_efficiency)) and the bid its lost output (pump x (1 + downstream x
+pump_efficiency)); the headpond is assumed to pass the water on within the TP and the station to
+have room for it.  Where the station spills, pumping costs it nothing, so this overstates the bid.
 """
 from __future__ import annotations
 
@@ -39,6 +46,7 @@ class PumpedHydro(Change):
     start_full: float = 0.75
     pump_efficiency: float = 0.85
     gen_efficiency: float = 1.0
+    downstream: float = 0.0
     name: str = "ONS"
 
     @property
@@ -60,18 +68,22 @@ class PumpedHydro(Change):
         gen = min(self.gen_mw, left * 1000 * self.gen_efficiency / DAY_HOURS)
         return pump, gen
 
+    @property
+    def _with_downstream(self) -> tuple[float, float]:
+        """Factors from the scheme's own pump and generation MW to the node's (with downstream)."""
+        return 1 + self.downstream * self.pump_efficiency, 1 + self.downstream / self.gen_efficiency
+
     def _parts(self) -> list[Change]:
-        pump, gen = self._mw()
-        # Start each interval at 0 MW with an effectively free ramp: from 1,000 MW at 9,999 MW/h a
-        # 5-minute interval could only fall to 167 MW, so it would generate at any price.
-        g = NewGenerator(self.node, [(gen, self.generate_above)], name=self.offer, initial_mw=0.0, ramp_rate=1e5)
+        pump, gen = (mw * f for mw, f in zip(self._mw(), self._with_downstream))
+        g = NewGenerator(self.node, [(gen, self.generate_above)], name=self.offer, initial_mw=0.0)
         return [p for p, mw in ((g, gen),
                                 (DispatchableDemand(self.node, [(pump, self.pump_below)], name=self.bid), pump))
                 if mw > 0]
 
     def validate(self, inp: Inputs) -> list[str]:
-        if not (0 < self.pump_efficiency <= 1 and 0 < self.gen_efficiency <= 1 and 0 <= self.start_full <= 1):
-            raise ValueError(f"{self.name}: efficiencies must be in (0, 1] and start_full in [0, 1]")
+        if not (0 < self.pump_efficiency <= 1 and 0 < self.gen_efficiency <= 1 and 0 <= self.start_full <= 1
+                and self.downstream >= 0):
+            raise ValueError(f"{self.name}: efficiencies must be in (0, 1], start_full in [0, 1], downstream >= 0")
         if self.pump_below >= self.generate_above:
             raise ValueError(f"{self.name}: pump_below must be below generate_above")
         pump, gen = self._mw()
@@ -87,11 +99,14 @@ class PumpedHydro(Change):
         return [x for p in self._parts() for x in p.edit_gdx(c, inp)]
 
     def storage(self, res: Result) -> pd.DataFrame:
-        """Per TP: Pump (MW), Generation (MW), dGWh (+ = stored) and Storage (GWh) at its end."""
+        """Per TP: the scheme's own Pump (MW) and Generation (MW), Downstream (MW) (the downstream
+        station's extra output, - when pumping), dGWh (+ = stored) and Storage (GWh) at its end."""
         o, b = res.tp_offers(), res.tp_bids()
-        t = pd.DataFrame({"Pump (MW)": b[b.Bid == self.bid].set_index("Period")["Cleared Bid (MW)"],
-                          "Generation (MW)": o[o.Offer == self.offer].set_index("Period")["Generation (MW)"]})
+        fp, fg = self._with_downstream
+        t = pd.DataFrame({"Pump (MW)": b[b.Bid == self.bid].set_index("Period")["Cleared Bid (MW)"] / fp,
+                          "Generation (MW)": o[o.Offer == self.offer].set_index("Period")["Generation (MW)"] / fg})
         t = t.reindex(res.periods).fillna(0.0)
+        t["Downstream (MW)"] = t["Generation (MW)"] * (fg - 1) - t["Pump (MW)"] * (fp - 1)
         t["dGWh"] = (t["Pump (MW)"] * self.pump_efficiency - t["Generation (MW)"] / self.gen_efficiency) * HOURS_PER_TP / 1000
         t["Storage (GWh)"] = self.start_gwh + t.dGWh.cumsum()
         return t.rename_axis("Period").reset_index()
