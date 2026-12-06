@@ -169,6 +169,10 @@ while constraints bound. `grid.constraints_on(inputs, branch)` lists the constra
 
 ## Reading the output
 
+These functions work on any vSPD 5.x run, including one made in a vSPD install without this
+package. Open it with
+`Result.from_output(r"<vSPD>\Output\<runName>", "<input GDX it solved>", gams_dir)`.
+
 `analysis.binding(res)` lists, per case, the branches, branch constraints and market node constraints
 with a non-zero shadow price ($/MWh: what one more MW of limit is worth for an hour).
 

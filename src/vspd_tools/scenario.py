@@ -125,6 +125,13 @@ class Result:
         return cls([run], Inputs(gdx_in, cfg.gams_dir), meta["warnings"])
 
     @classmethod
+    def from_output(cls, output_dir: str | Path, gdx: str | Path, gams_dir: str | Path) -> Result:
+        """Any vSPD 5.x run, e.g. one made in a vSPD install without this package:
+        ``output_dir`` = <vSPD>/Output/<runName> and ``gdx`` the input GDX it solved."""
+        out = Path(output_dir)
+        return cls([Run(name=out.name, root=out.parent.parent, inputs=[str(gdx)])], Inputs(gdx, gams_dir))
+
+    @classmethod
     def combine(cls, parts: list[Result]) -> Result:
         """One result from runs of different periods of the same day (e.g. solved TP by TP)."""
         return cls([r for p in parts for r in p.runs], parts[0].inputs, [w for p in parts for w in p.warnings])

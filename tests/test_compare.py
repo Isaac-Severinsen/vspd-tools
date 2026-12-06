@@ -35,3 +35,12 @@ def test_result_load_reads_manifests(tmp_path):
     r = Result.load(SimpleNamespace(runs_dir=tmp_path, gams_dir="g"), "r1")
     assert r.runs[0].root == root and r.runs[0].output_dir == root / "Output" / "r1"
     assert r.inputs.path.name == "Pricing_20251019.gdx" and r.warnings == ["w"]
+
+
+def test_result_from_output_points_at_a_plain_vspd_run(tmp_path):
+    from vspd_tools import Result
+
+    out = tmp_path / "vSPD" / "Output" / "myRun"
+    r = Result.from_output(out, tmp_path / "Pricing_20251019.gdx", "g")
+    assert r.runs[0].name == "myRun" and r.runs[0].output_dir == out
+    assert r.inputs.path.name == "Pricing_20251019.gdx"
