@@ -60,6 +60,7 @@ Changes (every one takes `period="All"` or a trading period such as `"TP12"`):
 | `DispatchableDemand(node, [(mw, price), ...], name=)` | new flexible load (DR plant) bidding at a node, on its own pnode `<node> DR` | GDX |
 | `NewGenerator(node, [(mw, price), ...], name=, intermittent=, profile=)` | new generator offering at a node, on its own pnode `<node> NEW` | GDX |
 | `FuelCostOffers(fuel_price, plants=LNG, basis='srmc')` | thermal units offer all their capacity at cost for a fuel price ($/GJ) | override |
+| `PumpedHydro(node, pump_mw=, gen_mw=, pump_below=, generate_above=, ...)` | pumped storage (e.g. Onslow): pump bid and generator offer, reservoir tracked | GDX |
 
 `DispatchableDemand` copies how SolarZero's `STK0331 SZR0` appears in the GDX: a new pnode on
 the host node's bus with its own dispatchable bid, in every case (RTD and PRSS). The host node's
@@ -84,6 +85,15 @@ rates are assumed equal to Stratford's). Units that offered no MW that day stay 
 are lifted (`free_ramp=True`), because vSPD starts each interval from the unit's actual output and
 a unit that was off would otherwise reach only a few MW. vSPD has no unit commitment, so a
 Rankine unit can also stop at once, which it cannot in reality.
+
+`PumpedHydro('ROX2201')` is Onslow-sized by default: 1,000 MW pumping and generating, 12 TWh,
+75% full, pumping below $15/MWh at 85% efficiency, generating above $200/MWh; every value can be
+changed. The pump is a dispatchable bid and the generator an offer, each on its own pnode
+(`ROX2201 ONSP`, `ROX2201 ONS0`), so vSPD decides which runs from the node price.
+`ph.storage(res)` follows the reservoir per TP (GWh it can generate). vSPD does not see the
+reservoir, so the MW are capped where a whole day would overfill or empty it; chain days with
+`start_full`. Water released downstream (Lake Roxburgh) is not added to Roxburgh station. See
+`examples/onslow.py`.
 
 Overrides *replace* values. A value of 0 (e.g. a $0 tranche) is written as EPS so vSPD applies
 it. `run(..., timeout=300)` stops a run that is taking too long: vSPD re-solves an interval as a
@@ -202,10 +212,11 @@ src/vspd_tools/
   scenario.py   Scenario, Result, Comparison
   hydro.py      lake storage change by lake and scheme
   thermal.py    thermal plant costs (SRMC, LRMC), FuelCostOffers
+  pumped.py     PumpedHydro (pumped storage, e.g. Onslow)
   rebid.py      period-by-period solves with pluggable rebidders
   dr.py         demand response: bidding vs reacting to last price
   plots.py      charts (optional extra)
-examples/dr_comparison.py
+examples/dr_comparison.py, examples/onslow.py
 docs/legacy_audit.md   map of the legacy code this package replaces, and flagged issues
 ```
 
