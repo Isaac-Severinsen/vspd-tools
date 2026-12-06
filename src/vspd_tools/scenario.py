@@ -214,11 +214,11 @@ class Comparison:
         return self._diff("tp_offers", ["Period", "Offer"], ["Generation (MW)"])
 
     def load_cost(self) -> pd.DataFrame:
-        """Per TP: what the base day's load pays at base and at scenario prices ($), and the
-        load-weighted average prices.  Same consumption, different price: who pays for a change."""
+        """Per TP: the base day's load (MWh), what it pays at base and at scenario prices ($), and
+        the load-weighted average prices.  Same consumption, different price: who pays for a change."""
         t = self.tp_nodes()
         load = t["Load (MW)_base"]
-        g = t.assign(e=load * HOURS_PER_TP, cost_base=load * t.Price_base * HOURS_PER_TP,
-                     cost=load * t.Price * HOURS_PER_TP).groupby("Period")[["e", "cost_base", "cost"]].sum()
-        out = g.assign(avg_price_base=g.cost_base / g.e, avg_price=g.cost / g.e, dcost=g.cost - g.cost_base)
-        return out.drop(columns="e").reset_index()
+        g = t.assign(MWh=load * HOURS_PER_TP, cost_base=load * t.Price_base * HOURS_PER_TP,
+                     cost=load * t.Price * HOURS_PER_TP).groupby("Period")[["MWh", "cost_base", "cost"]].sum()
+        return g.assign(avg_price_base=g.cost_base / g.MWh, avg_price=g.cost / g.MWh,
+                        dcost=g.cost - g.cost_base).reset_index()

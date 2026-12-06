@@ -29,6 +29,9 @@ copy vspd.toml.example vspd.toml   # then edit the four paths
 
 ## Scenarios
 
+[`examples/`](examples/README.md) has one runnable script per use case: industrial load, DR
+plants, Onslow, LNG, new generators, transmission, and reading the output.
+
 ```python
 from vspd_tools import Config, Scenario, DemandChange
 
@@ -271,7 +274,7 @@ src/vspd_tools/
   rebid.py      period-by-period solves with pluggable rebidders
   dr.py         demand response: bidding vs reacting to last price
   plots.py      charts (optional extra)
-examples/dr_comparison.py, examples/onslow.py
+examples/       one script per use case (see examples/README.md)
 docs/legacy_audit.md   map of the legacy code this package replaces, and flagged issues
 ```
 
@@ -294,6 +297,9 @@ activated: the hooks use whatever `pytest` is on PATH.
 * Use GDX demand edits with `dailymode = 1` (the vSPD default). With `dailymode = 0`, RTD cases
   recompute load from `initialLoad`, which overwrites the edit.
 * vSPD sets node load to zero at nodes that carry a non-difference dispatchable demand bid.
+* vSPD starts each interval from the actual state (unit output, HVDC flow), and ramp limits apply
+  from there. A large change made all at once can be held back by a ramp constraint (e.g. the
+  HVDC's `DCSmin`), which a gradual change in reality would not meet. `analysis.binding` shows them.
 * Pricing GDX files are about 40 MB per day, so a year is about 15 GB. For bulk mirroring, use
   AzCopy (see `emi.py`).
 
