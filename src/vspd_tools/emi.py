@@ -136,3 +136,22 @@ def forecast_prices(schedule: str, day: date, data_dir: str | Path):
                        ignore_index=True)
     return df.assign(Date=pd.to_datetime(df.Date, dayfirst=True), RunTime=pd.to_datetime(df.RunTime, dayfirst=True),
                      Period="TP" + df.TP.astype(str)).drop(columns="TP")[["Node", "Date", "Period", "Price", "RunTime"]]
+
+
+CLEARED_PREFIX = "Datasets/Wholesale/DispatchAndPricing/ClearedOffers"
+
+
+def cleared_offers(day: date, data_dir: str | Path, case_type: str = "RTD"):
+    """SPD's dispatch for ``day`` (downloaded once to ``<data_dir>/ClearedOffers/``): CaseID,
+    Offer ('<POC> <unit>', as in the GDX), Trader, Generation (MW), FIR (MW), SIR (MW)."""
+    import pandas as pd
+
+    dest = Path(data_dir) / "ClearedOffers" / f"{day:%Y%m%d}_ClearedOffers.csv"
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        urllib.request.urlretrieve(f"{BLOB}/{CLEARED_PREFIX}/{day.year}/{dest.name}", dest)
+    c = pd.read_csv(dest, dtype={"CaseID": str})
+    c = c[c.CaseTypeCode == case_type]
+    return pd.DataFrame({"CaseID": c.CaseID, "Offer": c.PointOfConnectionCode + " " + c.UnitCode,
+                         "Trader": c.ParticipantCode, "Generation (MW)": c.ClearedGenerationMegawatts,
+                         "FIR (MW)": c.ClearedFIRMegawatts.fillna(0), "SIR (MW)": c.ClearedSIRMegawatts.fillna(0)})

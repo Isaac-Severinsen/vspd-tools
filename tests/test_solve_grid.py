@@ -55,9 +55,22 @@ def test_new_branch_carries_flow(grid_runs):
 def test_marginal_and_block_dispatch_on_base(grid_runs):
     from vspd_tools import analysis
 
-    m = analysis.marginal(grid_runs["base"])
-    sp = m[m.sets_price]
-    assert len(sp) and ((sp.Price - sp["Offer price"]).abs() <= TOL).all()
-    bd = analysis.block_dispatch(grid_runs["base"])
+    base = grid_runs["base"]
+    m = analysis.marginal(base)
+    exact, res = m[m.sets_price == "offer"], m[m.sets_price == "offer + reserve"]
+    assert len(exact) and ((exact.Price - exact["Tranche price"]).abs() <= TOL).all()
+    assert ((res.Price - res["Tranche price"]).abs() <= res["FIR + SIR price"] + TOL).all()
+    bd = analysis.block_dispatch(base.inputs, analysis.dispatch(base))
     w = bd[(bd.scheme == "Waikato") & (bd.Trader == "MRPL")]
     assert len(w) == 6 and w.block_dispatch.mean() > 0.5  # Mercury reallocates within the chain
+    assert w.frequency_keeper.all()  # Mercury's Waikato chain is the NI frequency keeper
+
+
+def test_block_dispatch_from_spd_matches_vspd(grid_runs, cfg):
+    from vspd_tools import analysis, emi
+
+    base = grid_runs["base"]
+    a = analysis.block_dispatch(base.inputs, analysis.dispatch(base))
+    b = analysis.block_dispatch(base.inputs, emi.cleared_offers(DAY, cfg.data_dir))
+    x = a.merge(b, on=["scheme", "Trader", "Interval"], validate="1:1")
+    assert len(x) == len(a) and (x.dispatched_x - x.dispatched_y).abs().max() < 0.1

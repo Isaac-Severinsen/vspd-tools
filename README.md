@@ -165,11 +165,17 @@ while constraints bound. `grid.constraints_on(inputs, branch)` lists the constra
 `analysis.binding(res)` lists, per case, the branches, branch constraints and market node constraints
 with a non-zero shadow price ($/MWh: what one more MW of limit is worth for an hour).
 
-`analysis.marginal(res)` finds the offers that set prices, as vSPD does not report them: every offer
-dispatched part way into a tranche, and `sets_price` where its node price equals that tranche's price.
-Wind and solar held at their forecast are partly dispatched but not at their offer price. An offer
-also carrying reserve can be marginal above its offer price and is not flagged. Offers come from the
-input GDX, so use it on base runs or runs with GDX-route changes only.
+`analysis.marginal(res)` finds what set each price, as vSPD does not report it: every offer or
+demand bid cleared part way into a tranche, and `sets_price` where it set its node's price:
+`'offer'` or `'bid'` where the price equals the tranche price; `'offer + reserve'` where reserve
+explains the gap. The island's risk setter (the largest unit) needs one more MW of FIR and of
+SIR per MW it generates, so its price is exactly offer + FIR price + SIR price; a unit carrying
+reserve prices within FIR + SIR price of its offer (above for capacity shared with reserve,
+below for partly loaded spinning reserve). On 22 Aug 2025 this found a setter in 289 of 290
+cases (261 exact, 33 via reserve). Wind and solar held at their forecast are partly dispatched
+but not at their offer price. On spill days, with prices near $0, many offers tie, and a few
+cases are priced by constraints alone (see `binding`). A result reads offers and bids from the
+GDX it solved, so new plant (e.g. the Onslow pump) is seen, but changes made by overrides are not.
 
 vSPD solves only what a Pricing GDX holds: the RTD and PRSS cases used in final pricing. SPD's other
 schedules (NRSS, NRSL, PRSL, and PRSS runs not used in pricing) are not published as vSPD inputs, so
@@ -178,12 +184,19 @@ they cannot be re-solved; `emi.forecast_prices('NRSL', day, data_dir)` reads the
 ### Block dispatch
 
 Under block dispatch the system operator dispatches a group of stations together and the owner
-meets the total from any of them. `analysis.block_dispatch(base)` compares, per hydro block (scheme
-and trader) and RTD interval, what vSPD dispatched with what each station then generated (the next
-interval's `initialMW`, the telemetered output): MW `reallocated` between stations while the block
-meets its total, and the number of stations dispatched part way. On 22 Aug and 19 Oct 2025 Mercury's
-Waikato stations moved about 50 MW between stations in 98% of intervals, Meridian's Waitaki stations
-about 20-30 MW (36-48% of intervals over 10 MW); other owners about 0.
+meets the total from any of them. `analysis.block_dispatch(inputs, dispatched)` compares, per hydro
+block (scheme and trader) and RTD interval, what was dispatched with what each station then
+generated (the next interval's `initialMW`, the telemetered output): MW `reallocated` between
+stations while the block meets its total, stations dispatched part way, and whether the block is
+the frequency keeper. `dispatched` is `analysis.dispatch(base_result)` or SPD's own,
+`emi.cleared_offers(day, data_dir)`, which needs no vSPD run (the two agree).
+
+Over ten days from Nov 2023 to Jun 2026: Mercury's Waikato stations moved 29-69 MW between
+stations on average, in 76-100% of intervals; Meridian's Waitaki stations 17-67 MW (36-97%);
+Genesis moved a few MW between Rangipo and Tokaanu (deviations -0.96 correlated) on days Tokaanu
+was not the frequency keeper; other owners about 0. Mercury's and Meridian's blocks are also the
+island frequency keepers (`FK_WTO`, `FK_WTR`, every day), so their net error (about 8-26 MW on
+average, 5-95% range about ±20-40 MW) is the frequency keeping response, not imprecise dispatch.
 
 ## Rebidding
 

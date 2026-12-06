@@ -22,6 +22,10 @@ def test_pumps_when_price_is_low(onslow_runs):
     p = res.prices()
     assert p.loc[p.Node == "ROX2201", "Price"].item() <= ph.pump_below + TOL
     assert s["Storage (GWh)"].item() > ph.start_gwh
+    from vspd_tools import analysis
+
+    m = analysis.marginal(res)  # the pump's bid sets the price (read from the edited GDX)
+    assert set(m[m.Name == ph.bid].sets_price) == {"bid"}
 
 
 def test_generates_when_price_is_high_and_lowers_it(onslow_runs):

@@ -80,6 +80,8 @@ class Scenario:
             "changes": [{"type": type(ch).__name__, **dataclasses.asdict(ch)} for ch in self.changes],
             "warnings": warnings}, indent=2))
         execute(cfg, run, timeout=timeout)
+        if gdx_in != src:  # results read offers, bids and pnodes from the GDX actually solved
+            inp = Inputs(run.root / "Input" / src.name, cfg.gams_dir)
         return Result([run], inp, warnings)
 
 
@@ -103,7 +105,8 @@ def merge_override_records(symbol: str, frames: list[pd.DataFrame]) -> pd.DataFr
 
 
 class Result:
-    """Reports of one or more finished runs of the same day (see :meth:`combine`).  Rows are per
+    """Reports of one or more finished runs of the same day (see :meth:`combine`), and the
+    inputs solved (the edited GDX copy where a change edited it).  Rows are per
     case (``CaseID``), not per dateTime: a PRSS case can share a dateTime with an RTD case.
     The ``tp_*`` tables are per trading period, weighted by the seconds each case priced the TP,
     as vSPD weights published prices."""
@@ -117,7 +120,9 @@ class Result:
         root = Path(cfg.runs_dir) / name
         meta = json.loads((root / "scenario.json").read_text())
         run = Run(**{**json.loads((root / "run.json").read_text()), "root": root})
-        return cls([run], Inputs(meta["source_gdx"], cfg.gams_dir), meta["warnings"])
+        src = Path(meta["source_gdx"])
+        gdx_in = root / "Input" / src.name if meta.get("gdx_edited") else src
+        return cls([run], Inputs(gdx_in, cfg.gams_dir), meta["warnings"])
 
     @classmethod
     def combine(cls, parts: list[Result]) -> Result:
