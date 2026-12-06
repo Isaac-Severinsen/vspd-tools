@@ -8,7 +8,8 @@ dearer as its lake falls (the shape of the user's water-value fits)::
 
     class WaterValue:
         def changes(self, state):
-            price = 150 - 2 * state.dstorage.get("Waitaki", 0)  # $/MWh, +$2 per GWh drawn down
+            drawn = -hydro.by_scheme(state.dstorage).get("Waitaki", 0)  # GWh drawn down vs base
+            price = 150 + 2 * drawn  # $/MWh
             return [OfferChange("BEN2202 BEN0", 3, price=price, period=state.period)]
 
     res = rebid.sequential(cfg, Scenario(day, periods).add(...), [WaterValue()], "wv", base)
@@ -38,8 +39,9 @@ class State:
 
     prices:   last solved TP's price by node ($/MWh); before the first TP, the base's prices
               for that TP (what a participant would have seen in reality).
-    dstorage: change in lake storage vs base so far, GWh by scheme (+ = water kept).
-    storage:  start-of-day storage plus dstorage, if ``storage_start`` was given.
+    dstorage: change in lake storage vs base so far, GWh by lake (+ = water kept);
+              ``hydro.by_scheme(dstorage)`` sums it by scheme.
+    storage:  start-of-day storage plus dstorage, by lake, if ``storage_start`` was given.
     results:  the TPs solved so far, as one Result (None before the first).
     """
 
@@ -60,7 +62,7 @@ def sequential(cfg: Config, scenario: Scenario, rebidders: list[Rebidder], name:
 
     base: the base run of the same day, for the first TP's prices and for storage.  Without
           ``scenario.periods``, the periods the base solved are solved.
-    storage_start: GWh by scheme at the start of the day (e.g. ``hydro.read_storage(...).loc[day]``).
+    storage_start: GWh by lake at the start of the day (e.g. ``hydro.read_storage(...).loc[day]``).
     """
     periods = scenario.periods or base.periods
     bp = base.prices()
@@ -73,7 +75,7 @@ def sequential(cfg: Config, scenario: Scenario, rebidders: list[Rebidder], name:
         parts.append(sc.run(cfg, f"{name}_{tp}", timeout=timeout))
         state.results = Result.combine(parts)
         state.prices = parts[-1].prices().set_index("Node")["Price"]
-        for k, v in hydro.storage_change(parts[-1].compare(base)).groupby("scheme")["dGWh"].sum().items():
+        for k, v in hydro.storage_change(parts[-1].compare(base)).groupby("lake")["dGWh"].sum().items():
             state.dstorage[k] = state.dstorage.get(k, 0.0) + v
         if storage_start is not None:
             state.storage = {k: v + state.dstorage.get(k, 0.0) for k, v in storage_start.items()}

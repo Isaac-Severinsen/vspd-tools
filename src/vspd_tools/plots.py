@@ -70,7 +70,7 @@ def comparison(cmp, path: str | Path | None = None, title: str = ""):
     from .hydro import storage_change
 
     lc = cmp.load_cost().assign(tp=lambda d: d.Period.str[2:].astype(int)).sort_values("tp")
-    st = storage_change(cmp).assign(tp=lambda d: d.Period.str[2:].astype(int))
+    st = storage_change(cmp, by="scheme").assign(tp=lambda d: d.Period.str[2:].astype(int))
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(9, 6.5), sharex=True, height_ratios=[3, 2])
     ax1.plot(lc.tp, lc.avg_price_base, color=BASE, lw=2, ls="--", label="base")
     ax1.plot(lc.tp, lc.avg_price, color=SERIES[0], lw=2, label="scenario")
