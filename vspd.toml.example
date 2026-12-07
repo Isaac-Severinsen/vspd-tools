@@ -2,5 +2,6 @@
 [paths]
 gams_dir = 'C:\GAMS\50'
 vspd_dir = 'C:\Claude\Electricity\vSPD\vSPD-5.0.6\vSPD-5.0.6'  # read only (note the nested folder)
+vspd3_dir = 'C:\Claude\Electricity\vSPD\vSPD-v.3.1.0\vSPD-v.3.1.0'  # optional: days before 1 Nov 2022
 data_dir = 'C:\Claude\Electricity\vspd-data'   # GDX store: <data_dir>\GDX\<year>\
 runs_dir = 'C:\Claude\Electricity\vspd-runs'   # one folder per run

@@ -58,15 +58,17 @@ def energy_bid(bids: pd.DataFrame, time: str = "All") -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["time", "bid", "component", "block", "value"])
 
 
-def write_override(path: str | Path, gams_dir: str | Path, **records: pd.DataFrame) -> Path:
-    """Write an override GDX.  Keyword names must be keys of :data:`OVERRIDE_SYMBOLS`."""
+def write_override(path: str | Path, gams_dir: str | Path, symbols: dict[str, int] = OVERRIDE_SYMBOLS,
+                   **records: pd.DataFrame) -> Path:
+    """Write an override GDX.  Keyword names must be keys of ``symbols``: :data:`OVERRIDE_SYMBOLS`,
+    or ``legacy.OVERRIDE_SYMBOLS`` for vSPD 3.1.0."""
     import gams.transfer as gt
 
-    unknown = set(records) - set(OVERRIDE_SYMBOLS)
+    unknown = set(records) - set(symbols)
     if unknown:
         raise KeyError(f"unknown override symbol(s): {sorted(unknown)}")
     c = gt.Container(system_directory=str(gams_dir))
-    for name, dim in OVERRIDE_SYMBOLS.items():
+    for name, dim in symbols.items():
         df = records.get(name)
         if df is not None and df.shape[1] != dim + 1:
             raise ValueError(f"{name} needs {dim} index columns + value, got {df.shape[1]} columns")

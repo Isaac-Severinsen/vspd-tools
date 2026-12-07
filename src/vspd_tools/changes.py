@@ -71,7 +71,7 @@ def bid_carried_cases(inp: Inputs, node: str, period: str = "All") -> pd.DataFra
     That is where the node has dispatchable, non-difference bids with total limitMW > 0:
     in practice the PRSS cases at non-conforming nodes, where retailers bid the load.
     """
-    r = gdx.bid_records(inp.container)
+    r = {sym: inp.records(sym, cols) for sym, cols in gdx.BID_SYMBOLS.items()}
     bn = r["i_dateTimeBidNode"]
     bn = bn[bn.n == node]
     p = r["i_dateTimeBidParameter"].pivot_table(index=["ca", "dt", "bd"], columns="par", values="value")

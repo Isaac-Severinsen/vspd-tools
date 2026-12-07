@@ -89,6 +89,21 @@ class Run:
         (self.root / "run.json").write_text(json.dumps(d, indent=2, default=str))
 
 
+def is_legacy(gdx: str | Path) -> bool:
+    """A pre-RTP input (FP_*.gdx, days before 1 Nov 2022), solved by vSPD 3.1.0."""
+    return Path(gdx).name.upper().startswith("FP_")
+
+
+def vspd_install(cfg: Config, gdx_files: list[str | Path]) -> Path:
+    """vSPD 5.x for Pricing_*.gdx, vSPD 3.1.0 (``cfg.vspd3_dir``) for FP_*.gdx; not both in one run."""
+    legacy = {is_legacy(g) for g in gdx_files}
+    if legacy == {True, False}:
+        raise ValueError("FP_*.gdx (vSPD 3.1.0) and Pricing_*.gdx (vSPD 5.x) cannot be solved in one run")
+    if legacy == {True} and cfg.vspd3_dir is None:
+        raise ValueError("FP_*.gdx (before 1 Nov 2022) needs vSPD 3.1.0: set vspd3_dir in vspd.toml")
+    return Path(cfg.vspd3_dir if legacy == {True} else cfg.vspd_dir)
+
+
 def prepare_run(
     cfg: Config,
     name: str,
@@ -110,14 +125,12 @@ def prepare_run(
         if not overwrite:
             raise FileExistsError(f"{root} exists; pass overwrite=True to replace it")
         shutil.rmtree(root)
-    shutil.copytree(Path(cfg.vspd_dir) / "Programs", root / "Programs", ignore=_COPY_IGNORE)
+    shutil.copytree(vspd_install(cfg, gdx_files) / "Programs", root / "Programs", ignore=_COPY_IGNORE)
     for sub in ("Input", "Override", "Output"):
         (root / sub).mkdir()
 
     stems = []
     for g in map(Path, gdx_files):
-        if g.name.upper().startswith("FP_"):
-            raise ValueError(f"{g.name} is a pre-RTP (pre 1 Nov 2022) GDX; it needs vSPD 3.1.0, not 5.x")
         shutil.copy2(g, root / "Input" / g.name)
         stems.append(g.stem)
 

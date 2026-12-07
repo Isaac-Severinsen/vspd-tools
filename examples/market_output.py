@@ -27,6 +27,8 @@ bind = analysis.binding(b)
 print("\nbinding (cases, mean $/MWh):\n", bind.groupby(["kind", "name"])["Price ($/MWh)"].agg(["size", "mean"])
       .round(2).sort_values("size", ascending=False).head(10).to_string())
 
+if b.inputs.legacy:
+    raise SystemExit("\nblock dispatch needs 5-minute RTD intervals: days from 1 Nov 2022 only")
 bd = analysis.block_dispatch(b.inputs, emi.cleared_offers(pd.Timestamp(a.day).date(), cfg.data_dir))
 bd = bd[bd.Period.isin(b.periods)]
 print("\nblock dispatch by hydro block (MW; share of intervals with >= 10 MW moved between stations):")

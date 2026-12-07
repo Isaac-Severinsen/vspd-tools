@@ -1,5 +1,7 @@
+import dataclasses
 import json
 import re
+import shutil
 
 import pytest
 
@@ -68,11 +70,19 @@ def test_prepare_run_no_override_and_overwrite(fake_cfg):
     prepare_run(fake_cfg, "r2", gdx, overwrite=True)
 
 
-def test_prepare_run_rejects_pre_rtp_gdx(fake_cfg):
+def test_pre_rtp_gdx_needs_vspd3_dir_and_uses_it(fake_cfg):
     fp = fake_cfg.data_dir / "FP_20200106_F.gdx"
     fp.write_bytes(b"gdx")
-    with pytest.raises(ValueError, match="3.1.0"):
+    with pytest.raises(ValueError, match="vspd3_dir"):
         prepare_run(fake_cfg, "r3", [fp])
+    v3 = fake_cfg.vspd_dir.parent / "vspd3"
+    shutil.copytree(fake_cfg.vspd_dir, v3)
+    (v3 / "Programs" / "only_in_3.gms").write_text("x")
+    cfg3 = dataclasses.replace(fake_cfg, vspd3_dir=v3)
+    assert (prepare_run(cfg3, "r3", [fp]).programs / "only_in_3.gms").exists()
+    assert not (prepare_run(cfg3, "r4", [fake_cfg.data_dir / "Pricing_20250321.gdx"]).programs / "only_in_3.gms").exists()
+    with pytest.raises(ValueError, match="one run"):
+        prepare_run(cfg3, "r5", [fp, fake_cfg.data_dir / "Pricing_20250321.gdx"])
 
 
 def test_prepare_run_forces_spd_mode(fake_cfg):

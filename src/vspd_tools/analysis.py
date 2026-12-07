@@ -77,7 +77,8 @@ def marginal(res: Result, tol_mw: float = TOL, tol_price: float = TOL) -> pd.Dat
     rp = res.report("ReserveResults_TP").rename(columns={"CaseID": "ca", "Island": "isl"})
     rp = rp.assign(reserve_price=rp["FIR Price ($/MW)"] + rp["SIR Price ($/MW)"])[["ca", "isl", "reserve_price"]]
     t = t.merge(_island(inp, node), on=["ca", "o"], how="left").merge(rp, on=["ca", "isl"], how="left")
-    risk = res.report("RiskResults_TP")
+    # vSPD 3.1.0 writes no RiskResults_TP: there, only units carrying reserve are found
+    risk = pd.DataFrame(columns=["CaseID", "RiskSetter"]) if inp.legacy else res.report("RiskResults_TP")
     setters = set(zip(risk.CaseID, risk.RiskSetter))
     p = inp.offer_parameters
     ig = set(p[(p.par == "isIG") & (p.value > 0)].o)

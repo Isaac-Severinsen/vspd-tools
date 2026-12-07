@@ -18,13 +18,14 @@ studies such as industrial demand response.
 ## Install
 
 Requires GAMS (tested: GAMS 50.5 with CPLEX, and a licence able to compile vSPD, i.e. `licenseMode 1`)
-and vSPD 5.0.x for days from 1 Nov 2022 (pre-RTP `FP_*.gdx` days need vSPD 3.1.0 and are rejected).
+and vSPD 5.0.x for days from 1 Nov 2022. Earlier days also need vSPD 3.1.0 (`vspd3_dir`, see
+[Days before 1 Nov 2022](#days-before-1-nov-2022)).
 
 ```
 python -m venv .venv && .venv\Scripts\activate
 pip install "gamsapi[transfer]==50.5.0" -e .[dev]   # gamsapi must match your GAMS version
 pre-commit install
-copy vspd.toml.example vspd.toml   # then edit the four paths
+copy vspd.toml.example vspd.toml   # then edit the paths
 ```
 
 ## Scenarios
@@ -122,6 +123,33 @@ TWI2201) the PRSS cases carry the load as retailers' bids at the node, and vSPD 
 the node's demand. `DemandChange` handles this: an increase is added there as a bid
 `<node>_VSPDT` at $999,999 (always cleared, like fixed load); a decrease scales the node's bids
 down. It logs a warning saying how much of the day's pricing time this affects.
+
+## Days before 1 Nov 2022
+
+Days before real-time pricing use the same `Scenario` API. Their input is an `FP_*.gdx` file
+from the EMI archive, which vSPD 3.1.0 solves under that day's market rules (it switches rules on
+the date, e.g. dispatchable demand from 2014). Set `vspd3_dir` in `vspd.toml` to a vSPD 3.1.0
+install. `legacy.py` translates between the two formats, so changes, results and analysis are the same code:
+
+* The old format has one case per trading period: `CaseID` is the TP label, `mode` is 'FP',
+  and each case prices all 1800 s of its TP. `prices()` are vSPD's node prices.
+* Available: `DemandChange`, `OfferChange`, `BidChange`, `OfferParameterChange`,
+  `FuelCostOffers`, `Comparison`, `analysis.marginal` and `analysis.binding`.
+* Not yet available:
+  * Branch and constraint changes. vSPD 3.1.0 has no overrides for them, so these raise an error.
+  * Changes that edit the GDX, such as new plant, `PumpedHydro` and `NewBranch`. These raise
+    `NotImplementedError`.
+  * `analysis.block_dispatch`, which needs 5-minute intervals.
+* vSPD 3.1.0 applies offer and bid overrides only where the value is >= 0, so a negative price
+  raises an error.
+* vSPD 3.1.0 writes no risk report, so `marginal` finds no risk setters on these days. It still
+  finds units carrying reserve.
+* Traders are numeric participant IDs (e.g. 38486), not codes.
+* `FuelCostOffers` knows only today's thermal plants. Plants that have since closed keep their
+  own offers, e.g. TCC (`SFD2201 SPL0`, closed 2022).
+
+The base of 6 Jan 2020 TP1-2 reproduces the published final prices to within $0.005 (the
+published prices are rounded to 2 decimal places).
 
 ## Comparing with the base
 
@@ -272,6 +300,7 @@ src/vspd_tools/
   emi.py        EMI Azure blob listing and download
   results.py    read vSPD CSV reports
   inputs.py     read-only view of an input GDX (cases, nodes, NCL nodes, bids) for validation
+  legacy.py     days before 1 Nov 2022: FP_*.gdx inputs and vSPD 3.1.0 overrides
   changes.py    scenario changes
   scenario.py   Scenario, Result, Comparison
   hydro.py      lake storage change by lake and scheme

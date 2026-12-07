@@ -10,7 +10,7 @@ python examples/industrial_load.py 2025-03-21 --tps 4    # first 4 trading perio
 python examples/industrial_load.py 2025-03-21            # the whole day: a few minutes per run
 ```
 
-Every script takes a day (`YYYY-MM-DD`, 1 Nov 2022 or later) and `--tps 4` (TP1 to TP4) or
+Every script takes a day (`YYYY-MM-DD`) and `--tps 4` (TP1 to TP4) or
 `--tps 22-27` to solve only some trading periods. `--help` lists the rest. The base run is saved
 as `base_<day>` in `runs_dir` and reused, so later examples for the same day solve only the
 scenario. With matplotlib installed (`pip install -e .[plots]`), they also save a chart of the
@@ -40,5 +40,8 @@ load-weighted price and of lake storage against the base.
 * **Grid changes often do nothing.** Security constraints usually bind before a line's own
   rating does, and on many days nothing in the grid binds at all. Check `grid.constraints_on` and
   `analysis.binding` first.
+* **Days before 1 Nov 2022** (vSPD 3.1.0) work with `industrial_load.py`, `lng.py` and
+  `market_output.py`. The other examples edit the GDX, which is not yet available for those days
+  (see the main README).
 * **DR at a node with bids.** A dispatchable demand bid placed directly on a node removes that
   node's fixed load. `DispatchableDemand` avoids this by putting the bid on its own pnode.

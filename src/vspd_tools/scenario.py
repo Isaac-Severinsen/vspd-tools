@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import emi, gdx, overrides, results
+from . import emi, gdx, legacy, overrides, results
 from .config import Config
 from .inputs import Inputs
 from .run import Run, execute, prepare_run
@@ -47,7 +47,7 @@ class Scenario:
         MIP re-solves (it does this when it finds non-physical flows)."""
         Path(cfg.runs_dir).mkdir(parents=True, exist_ok=True)
         src = emi.download(self.day, cfg.data_dir)  # no download if already in data_dir
-        inp = Inputs(src, cfg.gams_dir)
+        inp = Inputs.open(src, cfg.gams_dir)
         warnings = [w for ch in self.changes for w in ch.validate(inp)]
         for p in self.periods or []:
             if p not in inp.periods:
@@ -61,10 +61,17 @@ class Scenario:
         with tempfile.TemporaryDirectory(dir=cfg.runs_dir, prefix=f"_{name}_") as tmp:
             ovrd = None
             if recs:
+                recs = {s: merge_override_records(s, v) for s, v in recs.items()}
+                if inp.legacy:
+                    recs = legacy.override_records(recs, inp.periods)
                 ovrd = overrides.write_override(Path(tmp) / f"ovrd_{name}.gdx", cfg.gams_dir,
-                                                **{s: merge_override_records(s, v) for s, v in recs.items()})
+                                                legacy.OVERRIDE_SYMBOLS if inp.legacy else overrides.OVERRIDE_SYMBOLS,
+                                                **recs)
             gdx_in = src
             if any(ch.needs_gdx(inp) for ch in self.changes):
+                if inp.legacy:
+                    raise NotImplementedError("changes that edit the GDX are not yet available before 1 Nov 2022 "
+                                              f"(vSPD 3.1.0): {[type(ch).__name__ for ch in self.changes if ch.needs_gdx(inp)]}")
                 c = gdx.load(src, cfg.gams_dir)  # a fresh copy: inp keeps the original for validation
                 for ch in self.changes:
                     warnings += ch.edit_gdx(c, inp)
@@ -81,7 +88,7 @@ class Scenario:
             "warnings": warnings}, indent=2))
         execute(cfg, run, timeout=timeout)
         if gdx_in != src:  # results read offers, bids and pnodes from the GDX actually solved
-            inp = Inputs(run.root / "Input" / src.name, cfg.gams_dir)
+            inp = Inputs.open(run.root / "Input" / src.name, cfg.gams_dir)
         return Result([run], inp, warnings)
 
 
@@ -122,14 +129,14 @@ class Result:
         run = Run(**{**json.loads((root / "run.json").read_text()), "root": root})
         src = Path(meta["source_gdx"])
         gdx_in = root / "Input" / src.name if meta.get("gdx_edited") else src
-        return cls([run], Inputs(gdx_in, cfg.gams_dir), meta["warnings"])
+        return cls([run], Inputs.open(gdx_in, cfg.gams_dir), meta["warnings"])
 
     @classmethod
     def from_output(cls, output_dir: str | Path, gdx: str | Path, gams_dir: str | Path) -> Result:
-        """Any vSPD 5.x run, e.g. one made in a vSPD install without this package:
+        """Any vSPD run, e.g. one made in a vSPD install without this package:
         ``output_dir`` = <vSPD>/Output/<runName> and ``gdx`` the input GDX it solved."""
         out = Path(output_dir)
-        return cls([Run(name=out.name, root=out.parent.parent, inputs=[str(gdx)])], Inputs(gdx, gams_dir))
+        return cls([Run(name=out.name, root=out.parent.parent, inputs=[str(gdx)])], Inputs.open(gdx, gams_dir))
 
     @classmethod
     def combine(cls, parts: list[Result]) -> Result:
@@ -138,6 +145,13 @@ class Result:
 
     def report(self, name: str) -> pd.DataFrame:
         df = pd.concat([results.read_report(r.output_dir, r.name, name) for r in self.runs], ignore_index=True)
+        if self.inputs.legacy and "DateTime" in df:  # vSPD 3.1.0 reports have no CaseID, Period or Trader
+            c = self.inputs.cases.rename(columns={"ca": "CaseID", "dt": "DateTime", "tp": "Period"})
+            df = c[["CaseID", "DateTime", "Period"]].merge(df, on="DateTime")
+            for col, sym in (("Offer", "i_dateTimeOfferTrader"), ("Bid", "i_dateTimeBidTrader")):
+                if col in df:
+                    t = self.inputs.records(sym, ["CaseID", "DateTime", col, "Trader"])
+                    df = df.merge(t, on=["CaseID", "DateTime", col], how="left")
         return df.astype({"CaseID": str}) if "CaseID" in df else df
 
     def _with_cases(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -151,6 +165,8 @@ class Result:
     def prices(self) -> pd.DataFrame:
         """Final-pricing-style price per TP and node: vSPD's PublishedEnergyPrices_TP, i.e. case
         prices weighted by the seconds each case priced the TP (vSPDsolve.gms line 1788)."""
+        if self.inputs.legacy:  # vSPD 3.1.0: one case per TP, so its node prices are the TP prices
+            return self.nodes().rename(columns={"Price ($/MWh)": "Price"})[["Period", "Node", "Price"]]
         df = self.report("PublishedEnergyPrices_TP")
         return df.rename(columns={"TradingPeriod": "Period", "Pnodename": "Node",
                                   "vSPDDollarsPerMegawattHour": "Price"})[["Period", "Node", "Price"]]
