@@ -1,5 +1,7 @@
 # vspd-tools
 
+[![ci](https://github.com/Isaac-Severinsen/vspd-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/Isaac-Severinsen/vspd-tools/actions/workflows/ci.yml)
+
 Python tools for counterfactual studies with [vSPD](https://github.com/ElectricityAuthority/vSPD),
 the Electricity Authority's replica of SPD, New Zealand's electricity market clearing engine.
 Describe a change to a real market day and solve it. The changes can be more load, a demand
