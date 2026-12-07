@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vspd-tools"
-version = "0.1.0"
-description = "Run vSPD (NZ electricity market model) scenarios from Python: run directories, overrides, GDX edits, EMI data download"
+version = "0.2.0"
+description = "Counterfactual scenarios for the NZ electricity market with vSPD: demand response, new plant, pumped storage, fuel prices and grid changes, read against a base run"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

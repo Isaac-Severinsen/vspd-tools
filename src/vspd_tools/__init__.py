@@ -22,4 +22,4 @@ from .thermal import FuelCostOffers
 __all__ = ["BidChange", "BranchLimit", "BranchOutage", "BranchUpgrade", "Change", "Comparison", "Config", "ConstraintLimit", "DemandChange",
            "DispatchableDemand", "FuelCostOffers", "Inputs", "NewBranch", "NewGenerator", "OfferChange", "OfferParameterChange", "PumpedHydro", "Result", "Run",
            "Scenario", "execute", "prepare_run"]
-__version__ = "0.1.0"
+__version__ = "0.2.0"

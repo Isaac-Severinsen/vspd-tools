@@ -24,7 +24,7 @@ STUDY_MODES = {101: "RTD", 201: "RTDP", 130: "PRSS", 131: "PRSL", 132: "NRSS", 1
 class Inputs:
     """Typed accessors for one input GDX.  The GDX is read once, on first use."""
 
-    legacy = False  # True for FP_*.gdx (before 1 Nov 2022), see :mod:`vspd_tools.legacy`
+    pre_rtp = False  # True for FP_*.gdx (before 1 Nov 2022), see :mod:`vspd_tools.pre_rtp`
 
     def __init__(self, path: str | Path, gams_dir: str | Path):
         self.path, self.gams_dir = Path(path), Path(gams_dir)
@@ -32,9 +32,9 @@ class Inputs:
     @staticmethod
     def open(path: str | Path, gams_dir: str | Path) -> Inputs:
         """Inputs of either format: Pricing_*.gdx (vSPD 5.x) or FP_*.gdx (vSPD 3.1.0)."""
-        from .legacy import LegacyInputs
-        from .run import is_legacy
-        return (LegacyInputs if is_legacy(path) else Inputs)(path, gams_dir)
+        from .pre_rtp import PreRTPInputs
+        from .run import is_pre_rtp
+        return (PreRTPInputs if is_pre_rtp(path) else Inputs)(path, gams_dir)
 
     @cached_property
     def container(self):

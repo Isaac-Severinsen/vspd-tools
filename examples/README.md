@@ -1,7 +1,7 @@
 # Examples
 
 Each script runs one use case against the same day without changes (the base) and prints what
-changed. Run them from the repository root, which holds your `vspd.toml` (see the main README).
+changed. Run them from the repository root, which holds your `vspd.toml` (see the [main README](../README.md#install)).
 The first run of a day downloads its GDX file, about 40 MB, from the Electricity Authority's EMI
 datasets.
 
@@ -40,7 +40,7 @@ load-weighted price and of lake storage against the base.
 * **Grid changes often do nothing.** Security constraints usually bind before a line's own
   rating does, and on many days nothing in the grid binds at all. Check `grid.constraints_on` and
   `analysis.binding` first.
-* **Days before 1 Nov 2022** run on vSPD 3.1.0 (set `vspd3_dir`; see the main README). Each
+* **Days before 1 Nov 2022** run on vSPD 3.1.0 (set `vspd3_dir`; see [Days before 1 Nov 2022](../docs/pre_rtp.md)). Each
   example works on them; `market_output.py` measures block dispatch per trading period there.
 * **DR at a node with bids.** A dispatchable demand bid placed directly on a node removes that
   node's fixed load. `DispatchableDemand` avoids this by putting the bid on its own pnode.

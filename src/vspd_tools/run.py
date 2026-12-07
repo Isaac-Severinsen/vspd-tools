@@ -89,19 +89,19 @@ class Run:
         (self.root / "run.json").write_text(json.dumps(d, indent=2, default=str))
 
 
-def is_legacy(gdx: str | Path) -> bool:
+def is_pre_rtp(gdx: str | Path) -> bool:
     """A pre-RTP input (FP_*.gdx, days before 1 Nov 2022), solved by vSPD 3.1.0."""
     return Path(gdx).name.upper().startswith("FP_")
 
 
 def vspd_install(cfg: Config, gdx_files: list[str | Path]) -> Path:
     """vSPD 5.x for Pricing_*.gdx, vSPD 3.1.0 (``cfg.vspd3_dir``) for FP_*.gdx; not both in one run."""
-    legacy = {is_legacy(g) for g in gdx_files}
-    if legacy == {True, False}:
+    pre = {is_pre_rtp(g) for g in gdx_files}
+    if pre == {True, False}:
         raise ValueError("FP_*.gdx (vSPD 3.1.0) and Pricing_*.gdx (vSPD 5.x) cannot be solved in one run")
-    if legacy == {True} and cfg.vspd3_dir is None:
+    if pre == {True} and cfg.vspd3_dir is None:
         raise ValueError("FP_*.gdx (before 1 Nov 2022) needs vSPD 3.1.0: set vspd3_dir in vspd.toml")
-    return Path(cfg.vspd3_dir if legacy == {True} else cfg.vspd_dir)
+    return Path(cfg.vspd3_dir if pre == {True} else cfg.vspd_dir)
 
 
 def prepare_run(

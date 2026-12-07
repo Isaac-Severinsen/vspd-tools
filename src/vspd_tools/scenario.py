@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import emi, gdx, legacy, overrides, results
+from . import emi, gdx, overrides, pre_rtp, results
 from .config import Config
 from .inputs import Inputs
 from .run import Run, execute, prepare_run
@@ -61,20 +61,20 @@ class Scenario:
         with tempfile.TemporaryDirectory(dir=cfg.runs_dir, prefix=f"_{name}_") as tmp:
             recs = {s: merge_override_records(s, v) for s, v in recs.items()}
             ovrd, gdx_in = None, src
-            v3 = legacy.override_records(recs, inp.periods) if inp.legacy else recs  # vSPD 3.1.0's symbols
+            v3 = pre_rtp.override_records(recs, inp.periods) if inp.pre_rtp else recs  # vSPD 3.1.0's symbols
             if v3:
                 ovrd = overrides.write_override(Path(tmp) / f"ovrd_{name}.gdx", cfg.gams_dir,
-                                                legacy.OVERRIDE_SYMBOLS if inp.legacy else overrides.OVERRIDE_SYMBOLS,
+                                                pre_rtp.OVERRIDE_SYMBOLS if inp.pre_rtp else overrides.OVERRIDE_SYMBOLS,
                                                 **v3)
-            in_gdx = inp.legacy and bool(set(recs) & set(legacy.IN_GDX))  # 3.1.0 has no such overrides
+            in_gdx = inp.pre_rtp and bool(set(recs) & set(pre_rtp.IN_GDX))  # 3.1.0 has no such overrides
             if in_gdx or any(ch.needs_gdx(inp) for ch in self.changes):
                 c = gdx.load(src, cfg.gams_dir)  # a fresh copy: inp keeps the original for validation
-                if inp.legacy:
-                    c = legacy.LegacyContainer(c, inp)
+                if inp.pre_rtp:
+                    c = pre_rtp.PreRTPContainer(c, inp)
                 for ch in self.changes:
                     warnings += ch.edit_gdx(c, inp)
                 if in_gdx:
-                    legacy.apply_overrides(c, recs, inp)
+                    pre_rtp.apply_overrides(c, recs, inp)
                 gdx_in = gdx.write(c, Path(tmp) / src.name)  # same file name = same vSPD case name
             for w in warnings:
                 log.warning(w)
@@ -145,7 +145,7 @@ class Result:
 
     def report(self, name: str) -> pd.DataFrame:
         df = pd.concat([results.read_report(r.output_dir, r.name, name) for r in self.runs], ignore_index=True)
-        if self.inputs.legacy and "DateTime" in df:  # vSPD 3.1.0 reports have no CaseID, Period or Trader
+        if self.inputs.pre_rtp and "DateTime" in df:  # vSPD 3.1.0 reports have no CaseID, Period or Trader
             c = self.inputs.cases.rename(columns={"ca": "CaseID", "dt": "DateTime", "tp": "Period"})
             df = c[["CaseID", "DateTime", "Period"]].merge(df, on="DateTime")
             for col, sym in (("Offer", "i_dateTimeOfferTrader"), ("Bid", "i_dateTimeBidTrader")):
@@ -165,7 +165,7 @@ class Result:
     def prices(self) -> pd.DataFrame:
         """Final-pricing-style price per TP and node: vSPD's PublishedEnergyPrices_TP, i.e. case
         prices weighted by the seconds each case priced the TP (vSPDsolve.gms line 1788)."""
-        if self.inputs.legacy:  # vSPD 3.1.0: one case per TP, so its node prices are the TP prices
+        if self.inputs.pre_rtp:  # vSPD 3.1.0: one case per TP, so its node prices are the TP prices
             return self.nodes().rename(columns={"Price ($/MWh)": "Price"})[["Period", "Node", "Price"]]
         df = self.report("PublishedEnergyPrices_TP")
         return df.rename(columns={"TradingPeriod": "Period", "Pnodename": "Node",

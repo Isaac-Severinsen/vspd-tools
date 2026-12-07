@@ -21,7 +21,7 @@ from vspd_tools import (
     Scenario,
     analysis,
     emi,
-    legacy,
+    pre_rtp,
 )
 
 pytestmark = pytest.mark.solve
@@ -42,7 +42,7 @@ def runs(cfg):
 
 def test_base_is_one_case_per_tp(runs):
     b = runs["base"]
-    assert b.inputs.legacy
+    assert b.inputs.pre_rtp
     n = b.nodes()
     assert sorted(set(n.CaseID)) == PERIODS and set(n["mode"]) == {"FP"} and set(n.secs) == {1800.0}
     assert b.periods == PERIODS
@@ -78,7 +78,7 @@ class _RoundTrip(Change):
         return True
 
     def edit_gdx(self, c, inp):
-        for s in [*legacy.SYMBOLS, "i_dateTimeNodeParameter", "i_dateTimeBranchParameter"]:
+        for s in [*pre_rtp.SYMBOLS, "i_dateTimeNodeParameter", "i_dateTimeBranchParameter"]:
             c[s].setRecords(c[s].records)
         return []
 

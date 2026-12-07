@@ -4,10 +4,10 @@ The rest of the package speaks vSPD 5.x: its symbols (``i_dateTime*``, by case a
 labels (``limitMW``, ``potentialMW``) and override symbols.  This module translates at the edges,
 so the changes, results and analysis are one code path for both formats:
 
-* :class:`LegacyInputs` reads an FP file as if it were a Pricing file.  The old format has one
+* :class:`PreRTPInputs` reads an FP file as if it were a Pricing file.  The old format has one
   case per trading period (``i_tradePeriod*``, indexed by TP), so each TP becomes a case whose
   CaseID is the TP label, priced for all 1800 s of it.
-* :class:`LegacyContainer` does the same for a loaded GDX copy that the changes edit, and writes
+* :class:`PreRTPContainer` does the same for a loaded GDX copy that the changes edit, and writes
   their edits back into the old symbols.  New names (offers, bids, pnodes, traders, branches)
   are added to 3.1.0's one-dimensional sets, which it loads as domains.
 * :func:`override_records` turns 5.x override records into vSPD 3.1.0's override symbols.
@@ -59,7 +59,7 @@ SYMBOLS = {
     "i_dateTimeBranchConstraintRHS": ("i_tradePeriodBranchConstraintRHS", CONSTRAINT_RHS),
     "i_dateTimeMNCnstrEnrgFactors": ("i_tradePeriodMNodeEnergyOfferConstraintFactors", {}),
 }
-# 5.x symbols that 3.1.0 holds in other shapes, all (ca, dt, name, par, value) -> LegacyInputs method
+# 5.x symbols that 3.1.0 holds in other shapes, all (ca, dt, name, par, value) -> PreRTPInputs method
 DERIVED = {"i_dateTimeNodeParameter": "_node_demand", "i_dateTimeBidParameter": "_dispatchable_bids",
            "i_dateTimeBranchParameter": "_branch_parameters"}
 # 1-dimensional sets 3.1.0 loads as domains <- (symbol, column of the name) that may add names
@@ -81,10 +81,10 @@ def _to_5x(s: pd.Series, labels: dict[str, str]) -> pd.Series:
     return s.map(lambda x: inv.get(x.lower(), x))
 
 
-class LegacyInputs(Inputs):
+class PreRTPInputs(Inputs):
     """An FP_*.gdx file read through the 5.x accessors of :class:`Inputs`."""
 
-    legacy = True
+    pre_rtp = True
 
     @cached_property
     def day(self) -> date:
@@ -145,14 +145,14 @@ class LegacyInputs(Inputs):
                          ignore_index=True)
 
 
-class LegacyContainer:
+class PreRTPContainer:
     """A loaded FP_*.gdx container seen through 5.x symbol names, for the changes' ``edit_gdx``:
     ``c[sym].records`` and ``c[sym].setRecords(df)`` as on a Pricing GDX.  Other names (e.g.
     ``i_node``) reach the container itself.  ``gdx.write`` calls :meth:`write`."""
 
-    def __init__(self, c, inp: LegacyInputs):
+    def __init__(self, c, inp: PreRTPInputs):
         self.c = c
-        self.view = LegacyInputs(inp.path, inp.gams_dir)
+        self.view = PreRTPInputs(inp.path, inp.gams_dir)
         self.view.__dict__["container"] = c  # read the copy being edited, not the file
 
     def __contains__(self, sym: str) -> bool:
@@ -170,7 +170,7 @@ class LegacyContainer:
     def _set(self, sym: str, df: pd.DataFrame) -> None:
         """Write (ca, dt, ...) records of a 5.x symbol into the 3.1.0 symbol(s); ca is the TP."""
         df = df.drop(columns=df.columns[1]).rename(columns={df.columns[0]: "tp"})
-        if sym in DERIVED:  # the writer mirrors LegacyInputs' reader of the same name
+        if sym in DERIVED:  # the writer mirrors PreRTPInputs' reader of the same name
             getattr(self, DERIVED[sym])(df.set_axis(_PAR, axis=1))
         else:
             v3, labels = SYMBOLS[sym]
@@ -251,7 +251,7 @@ class LegacyContainer:
 
 
 class _Symbol:
-    def __init__(self, owner: LegacyContainer, sym: str):
+    def __init__(self, owner: PreRTPContainer, sym: str):
         self.owner, self.sym = owner, sym
 
     @property
@@ -314,9 +314,9 @@ def override_records(records: dict[str, pd.DataFrame], periods: list[str]) -> di
     return out
 
 
-def apply_overrides(c, records: dict[str, pd.DataFrame], inp: LegacyInputs) -> None:
+def apply_overrides(c, records: dict[str, pd.DataFrame], inp: PreRTPInputs) -> None:
     """Write the branch and constraint overrides in ``records`` into the GDX copy ``c`` (a
-    :class:`LegacyContainer`): each value replaces (or adds) the record, as a 5.x override would."""
+    :class:`PreRTPContainer`): each value replaces (or adds) the record, as a 5.x override would."""
     tp = dict(zip(inp.cases.dt, inp.cases.ca)) | {p: p for p in inp.periods}  # a dateTime is its TP's case
     cols = ["ca", "dt", "name", "par", "value"]
     for sym, target in IN_GDX.items():

@@ -78,7 +78,7 @@ def marginal(res: Result, tol_mw: float = TOL, tol_price: float = TOL) -> pd.Dat
     rp = rp.assign(reserve_price=rp["FIR Price ($/MW)"] + rp["SIR Price ($/MW)"])[["ca", "isl", "reserve_price"]]
     t = t.merge(_island(inp, node), on=["ca", "o"], how="left").merge(rp, on=["ca", "isl"], how="left")
     # vSPD 3.1.0 writes no RiskResults_TP: there, only units carrying reserve are found
-    risk = pd.DataFrame(columns=["CaseID", "RiskSetter"]) if inp.legacy else res.report("RiskResults_TP")
+    risk = pd.DataFrame(columns=["CaseID", "RiskSetter"]) if inp.pre_rtp else res.report("RiskResults_TP")
     setters = set(zip(risk.CaseID, risk.RiskSetter))
     p = inp.offer_parameters
     ig = set(p[(p.par == "isIG") & (p.value > 0)].o)
@@ -144,7 +144,7 @@ def block_dispatch(inp, dispatched: pd.DataFrame, min_mw: float = 10.0) -> pd.Da
 
     Intervals solved twice keep the case that priced the interval.
     """
-    mode, step = ("FP", 30) if inp.legacy else ("RTD", 5)
+    mode, step = ("FP", 30) if inp.pre_rtp else ("RTD", 5)
     c = inp.cases[inp.cases["mode"] == mode].sort_values("secs").drop_duplicates("dt", keep="last")
     c = c.assign(t=pd.to_datetime(c.dt, format="%d-%b-%Y %H:%M"))
     # every offer of the case (SPD's published dispatch leaves out units cleared at 0 MW)

@@ -1,0 +1,42 @@
+# Changelog
+
+## 0.2.0 (7 Dec 2026)
+
+First version for other users.
+
+**Scenarios**
+* `Scenario`: one day (or some trading periods), a list of changes and vSPD settings, solved in
+  its own run folder with `scenario.json`. Changes are checked against the day's data before
+  anything runs.
+* Override-route changes: `DemandChange` (also handles non-conforming load carried by bids in
+  PRSS cases), `OfferChange`, `BidChange`, `OfferParameterChange`, `BranchLimit`,
+  `BranchOutage`, `ConstraintLimit`, `FuelCostOffers` (e.g. LNG at a fixed $/GJ).
+* GDX-route changes: `DispatchableDemand` (a DR plant on its own pnode), `NewGenerator`
+  (including wind or solar from a profile), `PumpedHydro` (Onslow-style, optionally coupled to
+  a downstream station), `BranchUpgrade`, `NewBranch`.
+* `rebid.sequential`: solve a day period by period with pluggable rebidders. `dr` compares DR
+  that bids with DR that reacts to the last price.
+
+**Results and analysis**
+* `Result` and `Comparison`: node, price, offer and load-cost tables, scenario against base, with
+  final-pricing seconds weighting. `Result.load` reopens a finished run, and `Result.from_output`
+  opens a run made in a plain vSPD install.
+* `hydro`: change in lake storage by lake and scheme.
+* `analysis`: binding constraints, price setters (including via reserve), and hydro block dispatch.
+* `plots`: charts of price and storage against the base.
+
+**Days before 1 Nov 2022**
+* `FP_*.gdx` days run on vSPD 3.1.0 (`vspd3_dir`) through the same API, with every change and
+  analysis available. `pre_rtp.py` translates inputs, GDX edits and overrides between the formats.
+* `emi.cleared_offers` reads SPD's archived dispatch (2009-2022). `block_dispatch` works per
+  trading period on these days.
+
+**Other**
+* `examples/`: one script per use case.
+* Documentation split into `docs/` pages, plus `CONTRIBUTING.md`.
+* Tests: 90 unit tests (CI) and 43 vSPD solve and GDX tests (push hook).
+
+## 0.1.0 (3 Dec 2026)
+
+First package, from the handoff. It has run folders, settings edits, an override GDX builder,
+GDX node-demand edits, EMI downloads and a report reader.

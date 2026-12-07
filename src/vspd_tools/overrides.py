@@ -61,7 +61,7 @@ def energy_bid(bids: pd.DataFrame, time: str = "All") -> pd.DataFrame:
 def write_override(path: str | Path, gams_dir: str | Path, symbols: dict[str, int] = OVERRIDE_SYMBOLS,
                    **records: pd.DataFrame) -> Path:
     """Write an override GDX.  Keyword names must be keys of ``symbols``: :data:`OVERRIDE_SYMBOLS`,
-    or ``legacy.OVERRIDE_SYMBOLS`` for vSPD 3.1.0."""
+    or ``pre_rtp.OVERRIDE_SYMBOLS`` for vSPD 3.1.0."""
     import gams.transfer as gt
 
     unknown = set(records) - set(symbols)

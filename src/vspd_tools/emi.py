@@ -166,7 +166,7 @@ def cleared_offers(day: date, data_dir: str | Path, case_type: str = "RTD"):
     Offer ('<POC> <unit>', as in the GDX), Trader, Generation (MW), FIR (MW), SIR (MW).
 
     Before 1 Nov 2022 it is final pricing per trading period (``case_type`` does not apply):
-    CaseID is the TP label, as in :class:`vspd_tools.legacy.LegacyInputs`, and an offer's energy
+    CaseID is the TP label, as in :class:`vspd_tools.pre_rtp.PreRTPInputs`, and an offer's energy
     and reserve rows (types ENOF, PLRO, TWRO) are added up."""
     import pandas as pd
 

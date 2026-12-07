@@ -4,7 +4,7 @@ from datetime import date
 import pandas as pd
 import pytest
 
-from vspd_tools import BranchOutage, DemandChange, OfferChange, OfferParameterChange, emi, legacy
+from vspd_tools import BranchOutage, DemandChange, OfferChange, OfferParameterChange, emi, pre_rtp
 
 TPS = ["TP1", "TP2", "TP3"]
 
@@ -13,7 +13,7 @@ def _translate(*changes):
     recs = {}
     for ch in changes:
         recs.update(ch.override_records(None))
-    return legacy.override_records(recs, TPS)
+    return pre_rtp.override_records(recs, TPS)
 
 
 def test_demand_increment_for_all_becomes_every_tp():
@@ -34,20 +34,20 @@ def test_offer_parameter_label():
 
 def test_branch_overrides_go_to_the_gdx_and_others_raise():
     assert _translate(BranchOutage("ARI_HAM1.1")) == {}  # written into the GDX copy (apply_overrides)
-    assert "branch_parameter_overrides" in legacy.IN_GDX
+    assert "branch_parameter_overrides" in pre_rtp.IN_GDX
     with pytest.raises(ValueError, match="no such override"):
-        legacy.override_records({"bid_parameter_overrides": pd.DataFrame([["All", "B", "dispatchable", 1.0]])}, TPS)
+        pre_rtp.override_records({"bid_parameter_overrides": pd.DataFrame([["All", "B", "dispatchable", 1.0]])}, TPS)
     with pytest.raises(ValueError, match="negative"):
         _translate(OfferChange("WKM2201 WKM0", 1, price=-5.0))
     bad = pd.DataFrame([["All", "OTA2201", "Conforming", "increment", 5.0]])
     with pytest.raises(ValueError, match="load types"):
-        legacy.override_records({"demand_overrides": bad}, TPS)
+        pre_rtp.override_records({"demand_overrides": bad}, TPS)
 
 
 def test_labels_ignore_case():
     s = pd.Series(["i_branchFixedLosses", "i_BranchFixedLosses", "BEN2201"])
-    assert legacy._to_5x(s, legacy.BRANCH_PARAMETERS).tolist() == ["fixedLosses", "fixedLosses", "BEN2201"]
-    assert len(legacy.OVERRIDE_SYMBOLS) == 11  # vSPDoverrides.gms (3.1.0) $loads eleven symbols
+    assert pre_rtp._to_5x(s, pre_rtp.BRANCH_PARAMETERS).tolist() == ["fixedLosses", "fixedLosses", "BEN2201"]
+    assert len(pre_rtp.OVERRIDE_SYMBOLS) == 11  # vSPDoverrides.gms (3.1.0) $loads eleven symbols
 
 
 ARCHIVE_2009 = """Date,TradingPeriod,Island,PointOfConnection,Trader,Type,ClearedEnergy (MW),ClearedFIR (MW),ClearedSIR (MW)

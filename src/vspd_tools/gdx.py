@@ -270,7 +270,8 @@ def add_offer_records(recs: dict[str, pd.DataFrame], offer: str, node: str, trad
     new = {"i_dateTimeOfferNode": key.assign(n=node), "i_dateTimeOfferTrader": key.assign(trdr=trader),
            "i_dateTimeOfferParameter": params.assign(o=offer),
            "i_dateTimeEnergyOffer": key.merge(blocks, how="cross")}
-    return {s: pd.concat([recs[s], new[s][cols]], ignore_index=True) for s, cols in OFFER_SYMBOLS.items()}
+    # an empty table (e.g. no offer parameters yet) is left out: pandas will stop ignoring it in concat
+    return {s: pd.concat([f for f in (recs[s], new[s][cols]) if len(f)], ignore_index=True) for s, cols in OFFER_SYMBOLS.items()}
 
 
 def offer_records(c) -> dict[str, pd.DataFrame]:
