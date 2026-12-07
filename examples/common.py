@@ -1,9 +1,9 @@
 """Shared by the examples: command line, the base run, and a scenario-vs-base summary."""
 import argparse
-import json
 import logging
 
-from vspd_tools import Config, Result, Scenario
+from vspd_tools import Config, Result
+from vspd_tools.scenario import base_run
 
 
 def setup(doc: str, day: str, **extra):
@@ -25,15 +25,7 @@ def setup(doc: str, day: str, **extra):
 
 def base(cfg: Config, day: str, periods, tag: str) -> Result:
     """The day without changes, solved once and reused by every example."""
-    name = f"base_{tag}"
-    root = cfg.runs_dir / name
-    try:
-        done = json.loads((root / "run.json").read_text())["returncode"] == 0
-        if done and json.loads((root / "scenario.json").read_text())["periods"] == periods:
-            return Result.load(cfg, name)
-    except (FileNotFoundError, KeyError):
-        pass
-    return Scenario(day, periods).run(cfg, name)
+    return base_run(cfg, day, periods, f"base_{tag}")
 
 
 def summary(res: Result, base: Result, title: str, plot: str | None = None) -> None:

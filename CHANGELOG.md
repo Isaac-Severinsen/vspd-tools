@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+* `run_days`: a change solved on consecutive days, each against its own base, with storage
+  carried over. `PumpedHydro` starts each day where the last ended (`Change.next_day`), and
+  `Days.storage_change` gives hydro water kept or used, cumulative across the days.
+* `scenario.base_run`: solve a day's base once and reuse it (was in `examples/common.py`).
+* Comments and docs: removed notes about the original author's machine.
+
 ## 0.2.0 (7 Dec 2026)
 
 First version for other users.
@@ -38,5 +46,5 @@ First version for other users.
 
 ## 0.1.0 (3 Dec 2026)
 
-First package, from the handoff. It has run folders, settings edits, an override GDX builder,
+First package. It has run folders, settings edits, an override GDX builder,
 GDX node-demand edits, EMI downloads and a report reader.

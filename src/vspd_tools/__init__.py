@@ -12,14 +12,15 @@ from .changes import (
     OfferParameterChange,
 )
 from .config import Config
+from .days import Day, Days, run_days
 from .grid import BranchUpgrade, NewBranch
 from .inputs import Inputs
 from .pumped import PumpedHydro
 from .run import Run, execute, prepare_run
-from .scenario import Comparison, Result, Scenario
+from .scenario import Comparison, Result, Scenario, base_run
 from .thermal import FuelCostOffers
 
-__all__ = ["BidChange", "BranchLimit", "BranchOutage", "BranchUpgrade", "Change", "Comparison", "Config", "ConstraintLimit", "DemandChange",
+__all__ = ["BidChange", "BranchLimit", "BranchOutage", "BranchUpgrade", "Change", "Comparison", "Config", "ConstraintLimit", "Day", "Days", "DemandChange",
            "DispatchableDemand", "FuelCostOffers", "Inputs", "NewBranch", "NewGenerator", "OfferChange", "OfferParameterChange", "PumpedHydro", "Result", "Run",
-           "Scenario", "execute", "prepare_run"]
+           "Scenario", "base_run", "execute", "prepare_run", "run_days"]
 __version__ = "0.2.0"

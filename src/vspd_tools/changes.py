@@ -25,6 +25,7 @@ class Change:
     override_records(inp)  -> {override symbol: records}
     needs_gdx(inp)         -> True if edit_gdx changes anything
     edit_gdx(c, inp)       -> warnings; edits the loaded GDX container in place
+    next_day(res)          -> the change for the next day, given this day's result (see days.py)
     """
 
     def validate(self, inp: Inputs) -> list[str]:
@@ -38,6 +39,9 @@ class Change:
 
     def edit_gdx(self, c, inp: Inputs) -> list[str]:
         return []
+
+    def next_day(self, res) -> Change:
+        return self
 
 
 _KINDS = {"node": "nodes", "offer": "offers", "bid": "bids", "branch": "branches",

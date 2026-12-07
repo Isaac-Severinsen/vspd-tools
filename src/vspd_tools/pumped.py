@@ -5,8 +5,8 @@ vSPD decides pumping and generating in each interval from the price at the node:
 clears below ``pump_below`` and the generator's offer above ``generate_above``.  The reservoir is
 accounting (GWh of electricity it can generate): + pumped MWh x pump efficiency, - generated MWh /
 generation efficiency.  vSPD does not see it, so the MW are capped for the run where a whole day
-at full pumping or generating would overfill or empty it.  Chain days by starting the next day at
-the last day's storage.
+at full pumping or generating would overfill or empty it.  ``run_days`` chains days, starting
+each at the storage the last one ended with (:meth:`PumpedHydro.next_day`).
 
 ``downstream``: the scheme pumps from and releases into the river at a station's headpond (Onslow:
 Lake Roxburgh), so water released also passes that station, and water pumped is lost to it.  It is
@@ -18,7 +18,7 @@ have room for it.  Where the station spills, pumping costs it nothing, so this o
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import pandas as pd
 
@@ -97,6 +97,11 @@ class PumpedHydro(Change):
 
     def edit_gdx(self, c, inp: Inputs) -> list[str]:
         return [x for p in self._parts() for x in p.edit_gdx(c, inp)]
+
+    def next_day(self, res: Result) -> PumpedHydro:
+        """The scheme on the next day, starting with the storage this day ended with."""
+        end = self.storage(res)["Storage (GWh)"].iloc[-1]
+        return replace(self, start_full=min(max(end / self.capacity_gwh, 0.0), 1.0))
 
     def storage(self, res: Result) -> pd.DataFrame:
         """Per TP: the scheme's own Pump (MW) and Generation (MW), Downstream (MW) (the downstream

@@ -37,7 +37,8 @@ src/vspd_tools/
   inputs.py     read-only view of an input GDX (cases, nodes, NCL nodes, bids) for validation
   pre_rtp.py    days before 1 Nov 2022: FP_*.gdx inputs and vSPD 3.1.0 overrides
   changes.py    scenario changes
-  scenario.py   Scenario, Result, Comparison
+  scenario.py   Scenario, Result, Comparison, base_run
+  days.py       run_days: consecutive days, storage carried over
   hydro.py      lake storage change by lake and scheme
   thermal.py    thermal plant costs (SRMC, LRMC), FuelCostOffers
   pumped.py     PumpedHydro (pumped storage, e.g. Onslow)

@@ -92,6 +92,22 @@ class Scenario:
         return Result([run], inp, warnings)
 
 
+def base_run(cfg: Config, day: str | date, periods: list[str] | None = None, name: str | None = None) -> Result:
+    """The day without changes, solved once: an earlier run of the same name that finished and
+    solved the same periods is reused.  Default name: 'base_<YYYYMMDD>' (+ '_<first>-<last>' TP)."""
+    day = date.fromisoformat(day) if isinstance(day, str) else day
+    name = name or f"base_{day:%Y%m%d}" + (f"_{periods[0]}-{periods[-1]}".lower() if periods else "")
+    root = Path(cfg.runs_dir) / name
+    try:
+        done = json.loads((root / "run.json").read_text())["returncode"] == 0
+        meta = json.loads((root / "scenario.json").read_text())
+        if done and meta["periods"] == periods and meta["day"] == day.isoformat() and not meta["changes"]:
+            return Result.load(cfg, name)
+    except (FileNotFoundError, KeyError):
+        pass
+    return Scenario(day, periods).run(cfg, name)
+
+
 def merge_override_records(symbol: str, frames: list[pd.DataFrame]) -> pd.DataFrame:
     """Combine several changes' records for one override symbol.
 

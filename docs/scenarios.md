@@ -134,6 +134,29 @@ Storage is accounting only: vSPD solves each interval on its own and does not se
 rebidder uses it. `hydro.read_storage(path)` reads daily storage (GWh) by lake for rebidders that
 need levels, and `hydro.by_scheme(...)` sums lakes by scheme.
 
+### Several days
+
+`run_days` solves a change on consecutive days, each against its own base (`base_run`, which
+reuses a finished base of the same day and periods), and carries storage from one day to the
+next:
+
+```python
+from vspd_tools import PumpedHydro, NewGenerator, run_days
+
+days = run_days(cfg, "2025-10-18", "2025-10-24", [NewGenerator("LTN2201", [(200, 0)])], "wind_week")
+days.storage_change(by="scheme")  # water kept vs base, per day and TP, cumulative over the week
+days.load_cost()                  # per day and TP
+
+ph = run_days(cfg, "2025-10-18", "2025-10-24", [PumpedHydro("ROX2201")], "onslow_week")
+ph.table(lambda d: d.changes[0].storage(d.result))  # Onslow's reservoir, day by day
+```
+
+After each day every change is asked for its next day's version (`Change.next_day(result)`):
+`PumpedHydro` starts at the storage it ended with, and other changes stay the same. Each item of
+the result is a `Day` (`day`, `changes`, `base`, `result`, `compare()`). Water kept in the
+hydro lakes is still accounting: the base days' hydro offers are as offered, so water kept on
+one day does not cheapen hydro's offers the next. A rebidder can do that.
+
 ## Grid planning
 
 Every line, transformer (each winding of a three-winding one) and HVDC pole is a branch in vSPD.
