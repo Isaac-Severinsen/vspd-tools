@@ -34,7 +34,7 @@ from .config import Config
 
 log = logging.getLogger(__name__)
 
-# Files in the user's Programs folder that are not part of vSPD and need not be copied.
+# Files in an install's Programs folder that are not part of vSPD and need not be copied.
 _COPY_IGNORE = shutil.ignore_patterns("lst", "*.ipynb", "*.lst", "*.log", "*.~*", "ProgressReport.txt")
 
 
@@ -204,8 +204,8 @@ def solve_problems(gams_log: str, summary: pd.DataFrame | None) -> list[str]:
     """Reasons a finished vSPD run must not be trusted (empty list = OK).
 
     vSPD does not stop when the solver fails: it writes reports anyway, with every
-    interval in deficit and $0 prices.  Seen on 2 Dec 2026 when the GAMS licence did not
-    include CPLEX ("LICENSE ERROR" in the log, ``SolveStatus (1=OK)`` = 0 everywhere).
+    interval in deficit and $0 prices.  This happens, for example, when the GAMS licence does
+    not include CPLEX ("LICENSE ERROR" in the log, ``SolveStatus (1=OK)`` = 0 everywhere).
     """
     out = []
     n_lic = gams_log.count("LICENSE ERROR")

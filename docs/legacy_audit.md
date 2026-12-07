@@ -1,11 +1,14 @@
-# Legacy code audit (Old code/, read Nov 2026)
+# Legacy code audit (read Nov 2026)
+
+The package began as a port of earlier, unpublished notebook code that drove vSPD. This page
+records what that code did, so that results can be compared, and the issues found in it.
 
 ## What is there and what is relevant to running vSPD
 
 | File | Role | Status |
 |---|---|---|
 | `vSPD_interface.py` | Path class; editing `vSPDfileList.inc` and `vSPDsettings.inc` (v3 and v5); `find_file_with_date`; override builders `create_override`, `create_override_v3`, `create_bid_override` | **Ported** (`run.py`, `overrides.py`, `emi.py`) |
-| `MWE.ipynb` | Runs `runvSPD.gms` through `GamsWorkspace`, loads a day GDX, writes a bid override | **Ported** (`Scenario`; checked by `tests/test_solve.py`) |
+| `MWE.ipynb` | Runs `runvSPD.gms` through `GamsWorkspace`, loads a day GDX, writes a bid override | **Ported** (`Scenario`; checked by `tests/test_solve_routes.py`) |
 | `pyGAMS.ipynb` (also in `vSPD-5.0.2/Programs`) | Line-by-line Python port of `runvSPD.gms` using gamspy | Not ported: calls APIs that do not exist (`gp.system.date`, `gp.Include`), mode branches pass unformatted `{}` strings to `os.system`, and it was never run. Running `runvSPD.gms` unchanged is more reliable |
 | `EMI_scraping.ipynb` | HTML scraping of EMI pages for price/bid CSVs | Replaced by `emi.py`, which reads the Azure blob store |
 | `parsing*.ipynb` | EMI CSV to pickles, DST handling | Out of scope (analysis) |
@@ -42,15 +45,14 @@ copies. `execute` then runs it, and `results` reads `runs/<name>/Output/<name>/`
 | `find_file_with_date` | `emi.find_local`, `emi.pick_archive_file` (same order of preference; tested) |
 | `create_override` | `overrides.demand_increment` + `write_override` (same records; tested) |
 | `create_bid_override` | `overrides.energy_bid` + `write_override` (same records; tested) |
-| `*_v3` variants | dropped for now (vSPD 3.1.0 is not installed); `prepare_run` rejects `FP_*.gdx` |
+| `*_v3` variants | `pre_rtp.py` (see [Days before 1 Nov 2022](pre_rtp.md)) |
 
 ## Suspected issues, flagged but not "fixed" in behaviour
 
 1. **The install is modified in place.** Settings, the file list, overrides and outputs all live in
    the install, so runs cannot be parallel and every run overwrites `Output\Testing`. Resolved by
    per-run copies.
-2. **Hard-coded paths.** `C:/GAMS/47` (the user now runs 48), `C:/vSPD-5.0.2`, `C:\vSPD-3.1.0`,
-   `H:\Isaac\...`.
+2. **Hard-coded paths** to GAMS, vSPD and data. These now come from `vspd.toml`.
 3. **Two different `find_file_with_date` functions.** The module version searches `DATA_DIR/<year>`
    and leaves `GXP_dir` unused. The MWE version searches `DATA_DIR/GDX/<year>`. The new code uses
    `<data_dir>/GDX/<year>`.
@@ -64,8 +66,8 @@ copies. `execute` then runs it, and `results` reads `runs/<name>/Output/<name>/`
    because `vSPDoverrides.gms` `$load`s every one.
 7. **`ws.gamslib('trnsport')`** copies a GAMS demo model into the vSPD `Programs` folder. This is
    a side effect with no purpose, and it has been dropped.
-8. **The wrong GAMS may run.** `runvSPD.gms` shells out to `gams` by name, and the machine PATH lists
-   a stale `C:\GAMS\54`. `execute` therefore puts the configured GAMS first on PATH.
+8. **The wrong GAMS may run.** `runvSPD.gms` shells out to `gams` by name, so with several GAMS
+   versions installed the one first on PATH runs. `execute` puts the configured GAMS first on PATH.
 9. **`licenseMode 1`** recompiles `vSPDmodel.gms` on every run, which needs a full GAMS licence. It
    is left as installed.
 10. **Zero rows are dropped.** `create_override` drops `addMW == 0` rows. This behaviour is
@@ -73,7 +75,7 @@ copies. `execute` then runs it, and `results` reads `runs/<name>/Output/<name>/`
 11. **Node-level `increment` override semantics (vSPDoverrides.gms).** vSPD turns a node increment
     into a scale factor `(inc + d)/d` when the node has demand `d`. When the node has no demand, it
     uses the increment directly. This should equal adding `inc` to `demand` in the GDX.
-    `tests/test_solve.py` (override vs GDX edit) is the check.
+    `tests/test_solve_routes.py` (override vs GDX edit) is the check.
 12. **GDX demand edits need `dailymode = 1`.** This is the default. See the README caveats.
 13. **Zero-valued overrides were silently dropped (found 4 Dec 2026).** vSPD applies an override
     only where its value is non-zero and reads EPS as an explicit 0 (`vSPDoverrides.gms`). Legacy

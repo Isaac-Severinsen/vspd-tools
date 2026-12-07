@@ -7,7 +7,7 @@ LIC_LOG = "*** IBM ILOG CPLEX is not included in your license\n*** LICENSE ERROR
 
 
 def test_license_failure_detected():
-    # real SummaryResults from the 2 Dec 2026 MWE run where CPLEX was not licensed
+    # real SummaryResults from a run whose GAMS licence did not include CPLEX
     summary = pd.read_csv(DATA / "summary_license_error.csv")
     p = solve_problems(LIC_LOG * 6, summary)
     assert any("LICENSE ERROR" in s for s in p)

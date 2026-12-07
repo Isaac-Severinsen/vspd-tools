@@ -1,7 +1,6 @@
 """Machine-specific paths, kept in one TOML file (default ``vspd.toml``).
 
-The legacy code hard-coded ``C:/GAMS/47``, ``C:/vSPD-5.0.2`` and ``H:/Isaac/...``
-in several places; here they are read once from config.
+Paths are read once from this file rather than written into the code.
 """
 from __future__ import annotations
 

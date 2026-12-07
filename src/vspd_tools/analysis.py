@@ -2,7 +2,7 @@
 where hydro chains are block dispatched.
 
 vSPD reports binding branches and constraints with their shadow prices, but not which offer set
-each price.  :func:`marginal` reconstructs it as the user did by hand: an offer dispatched part way
+each price.  :func:`marginal` reconstructs it the way one would by hand: an offer dispatched part way
 into one of its tranches, whose node price equals that tranche's price.  Wind and solar limited by
 their forecast are partly dispatched too, but not at their offer price, so the price test leaves
 them out unless they really set it.  An offer tied to reserve prices off its offer by up to the

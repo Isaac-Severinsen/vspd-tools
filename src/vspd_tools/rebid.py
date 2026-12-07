@@ -4,7 +4,7 @@ has happened so far in the simulation (prices, lake storage, their own memory).
 A rebidder is any object with ``changes(state) -> list[Change]``.  It is called before each TP
 is solved, and what it returns is added to the scenario's own changes for that TP only.  It may
 keep its own records (e.g. a log of decisions) on itself.  Example, a hydro station offering
-dearer as its lake falls (the shape of the user's water-value fits)::
+dearer as its lake falls (a simple water-value curve)::
 
     class WaterValue:
         def changes(self, state):
