@@ -59,22 +59,22 @@ class Scenario:
                 recs.setdefault(sym, []).append(df)
 
         with tempfile.TemporaryDirectory(dir=cfg.runs_dir, prefix=f"_{name}_") as tmp:
-            ovrd = None
-            if recs:
-                recs = {s: merge_override_records(s, v) for s, v in recs.items()}
-                if inp.legacy:
-                    recs = legacy.override_records(recs, inp.periods)
+            recs = {s: merge_override_records(s, v) for s, v in recs.items()}
+            ovrd, gdx_in = None, src
+            v3 = legacy.override_records(recs, inp.periods) if inp.legacy else recs  # vSPD 3.1.0's symbols
+            if v3:
                 ovrd = overrides.write_override(Path(tmp) / f"ovrd_{name}.gdx", cfg.gams_dir,
                                                 legacy.OVERRIDE_SYMBOLS if inp.legacy else overrides.OVERRIDE_SYMBOLS,
-                                                **recs)
-            gdx_in = src
-            if any(ch.needs_gdx(inp) for ch in self.changes):
-                if inp.legacy:
-                    raise NotImplementedError("changes that edit the GDX are not yet available before 1 Nov 2022 "
-                                              f"(vSPD 3.1.0): {[type(ch).__name__ for ch in self.changes if ch.needs_gdx(inp)]}")
+                                                **v3)
+            in_gdx = inp.legacy and bool(set(recs) & set(legacy.IN_GDX))  # 3.1.0 has no such overrides
+            if in_gdx or any(ch.needs_gdx(inp) for ch in self.changes):
                 c = gdx.load(src, cfg.gams_dir)  # a fresh copy: inp keeps the original for validation
+                if inp.legacy:
+                    c = legacy.LegacyContainer(c, inp)
                 for ch in self.changes:
                     warnings += ch.edit_gdx(c, inp)
+                if in_gdx:
+                    legacy.apply_overrides(c, recs, inp)
                 gdx_in = gdx.write(c, Path(tmp) / src.name)  # same file name = same vSPD case name
             for w in warnings:
                 log.warning(w)

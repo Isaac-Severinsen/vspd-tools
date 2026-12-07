@@ -139,19 +139,52 @@ def forecast_prices(schedule: str, day: date, data_dir: str | Path):
 
 
 CLEARED_PREFIX = "Datasets/Wholesale/DispatchAndPricing/ClearedOffers"
+CLEARED_ARCHIVE = "Datasets/Wholesale/DispatchAndPricing/Pre1November2022Archive/ClearedOffers"
+
+
+def _cleared_blob(day: date) -> str:
+    """Archive file names vary (``_Cleared_Offers.csv``, ``..._F.csv``) and some days are
+    missing (May-Dec 2021), so before 1 Nov 2022 the file is found by listing."""
+    if day >= RTP_START:
+        return f"{CLEARED_PREFIX}/{day.year}/{day:%Y%m%d}_ClearedOffers.csv"
+    folder = "2022" if day.year == 2022 else f"2009-2021/{day.year}"
+    hits = sorted(n for n, _ in list_blobs(f"{CLEARED_ARCHIVE}/{folder}/{day:%Y%m%d}"))
+    if not hits:
+        raise FileNotFoundError(f"no cleared offers for {day} in the EMI archive")
+    return hits[0]
+
+
+# archive columns (2009-2021 and 2022 layouts) -> the post-RTP names
+ARCHIVE_COLUMNS = {"PointOfConnection": "PointOfConnectionCode", "Unit": "UnitCode", "Trader": "ParticipantCode",
+                   "Type": "OfferType", "ClearedEnergy (MW)": "ClearedGenerationMegawatts",
+                   "ClearedEnergyMegawatts": "ClearedGenerationMegawatts",
+                   "ClearedFIR (MW)": "ClearedFIRMegawatts", "ClearedSIR (MW)": "ClearedSIRMegawatts"}
 
 
 def cleared_offers(day: date, data_dir: str | Path, case_type: str = "RTD"):
     """SPD's dispatch for ``day`` (downloaded once to ``<data_dir>/ClearedOffers/``): CaseID,
-    Offer ('<POC> <unit>', as in the GDX), Trader, Generation (MW), FIR (MW), SIR (MW)."""
+    Offer ('<POC> <unit>', as in the GDX), Trader, Generation (MW), FIR (MW), SIR (MW).
+
+    Before 1 Nov 2022 it is final pricing per trading period (``case_type`` does not apply):
+    CaseID is the TP label, as in :class:`vspd_tools.legacy.LegacyInputs`, and an offer's energy
+    and reserve rows (types ENOF, PLRO, TWRO) are added up."""
     import pandas as pd
 
-    dest = Path(data_dir) / "ClearedOffers" / f"{day:%Y%m%d}_ClearedOffers.csv"
+    blob = _cleared_blob(day)
+    dest = Path(data_dir) / "ClearedOffers" / blob.rsplit("/", 1)[1]
     if not dest.exists():
         dest.parent.mkdir(parents=True, exist_ok=True)
-        urllib.request.urlretrieve(f"{BLOB}/{CLEARED_PREFIX}/{day.year}/{dest.name}", dest)
-    c = pd.read_csv(dest, dtype={"CaseID": str})
-    c = c[c.CaseTypeCode == case_type]
-    return pd.DataFrame({"CaseID": c.CaseID, "Offer": c.PointOfConnectionCode + " " + c.UnitCode,
+        urllib.request.urlretrieve(f"{BLOB}/{blob}", dest)
+    c = pd.read_csv(dest, dtype={"CaseID": str}).rename(columns=ARCHIVE_COLUMNS)
+    poc = c.PointOfConnectionCode  # 2009-2021: the whole offer name
+    c = c.assign(Offer=poc + " " + c.UnitCode if "UnitCode" in c else poc)
+    cols = ["CaseID", "Offer", "ParticipantCode", "ClearedGenerationMegawatts", "ClearedFIRMegawatts", "ClearedSIRMegawatts"]
+    if day >= RTP_START:
+        c = c[c.CaseTypeCode == case_type][cols]
+    else:
+        c = c.assign(CaseID="TP" + c.TradingPeriod.astype(str)).fillna({"ClearedFIRMegawatts": 0, "ClearedSIRMegawatts": 0})
+        gen = c[c.OfferType == "ENOF"][["CaseID", "Offer"]]
+        c = c.groupby(cols[:3], as_index=False)[cols[3:]].sum().merge(gen)
+    return pd.DataFrame({"CaseID": c.CaseID, "Offer": c.Offer,
                          "Trader": c.ParticipantCode, "Generation (MW)": c.ClearedGenerationMegawatts,
                          "FIR (MW)": c.ClearedFIRMegawatts.fillna(0), "SIR (MW)": c.ClearedSIRMegawatts.fillna(0)})

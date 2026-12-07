@@ -40,8 +40,7 @@ load-weighted price and of lake storage against the base.
 * **Grid changes often do nothing.** Security constraints usually bind before a line's own
   rating does, and on many days nothing in the grid binds at all. Check `grid.constraints_on` and
   `analysis.binding` first.
-* **Days before 1 Nov 2022** (vSPD 3.1.0) work with `industrial_load.py`, `lng.py` and
-  `market_output.py`. The other examples edit the GDX, which is not yet available for those days
-  (see the main README).
+* **Days before 1 Nov 2022** run on vSPD 3.1.0 (set `vspd3_dir`; see the main README). Each
+  example works on them; `market_output.py` measures block dispatch per trading period there.
 * **DR at a node with bids.** A dispatchable demand bid placed directly on a node removes that
   node's fixed load. `DispatchableDemand` avoids this by putting the bid on its own pnode.

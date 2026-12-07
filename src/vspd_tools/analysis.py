@@ -128,9 +128,11 @@ def dispatch(res: Result) -> pd.DataFrame:
 
 
 def block_dispatch(inp, dispatched: pd.DataFrame, min_mw: float = 10.0) -> pd.DataFrame:
-    """Per hydro block (scheme and trader, e.g. Waikato MRPL) and RTD interval: what was
-    dispatched (``dispatched``: :func:`dispatch` of a base run, or ``emi.cleared_offers``) against
-    what the stations then generated (initialMW of the next interval: telemetered output).
+    """Per hydro block (scheme and trader, e.g. Waikato MRPL) and interval: what was dispatched
+    (``dispatched``: :func:`dispatch` of a base run, or ``emi.cleared_offers``) against what the
+    stations then generated (initialMW of the next interval: telemetered output).  Intervals are
+    5-minute RTD cases from 1 Nov 2022, and trading periods before (one final pricing case per TP:
+    its dispatch is the target for the TP's end, the next TP's initialMW what was reached).
     Under block dispatch the owner may meet the block's total from any of its stations, so
     stations miss their own dispatch while the block meets its total:
 
@@ -142,16 +144,20 @@ def block_dispatch(inp, dispatched: pd.DataFrame, min_mw: float = 10.0) -> pd.Da
 
     Intervals solved twice keep the case that priced the interval.
     """
-    c = inp.cases[inp.cases["mode"] == "RTD"].sort_values("secs").drop_duplicates("dt", keep="last")
+    mode, step = ("FP", 30) if inp.legacy else ("RTD", 5)
+    c = inp.cases[inp.cases["mode"] == mode].sort_values("secs").drop_duplicates("dt", keep="last")
     c = c.assign(t=pd.to_datetime(c.dt, format="%d-%b-%Y %H:%M"))
     # every offer of the case (SPD's published dispatch leaves out units cleared at 0 MW)
     o = inp.records("i_dateTimeOfferTrader", ["ca", "dt", "o", "Trader"]).merge(c[["ca", "t", "tp"]], on="ca")
     disp = dispatched.rename(columns={"CaseID": "ca", "Offer": "o", "Generation (MW)": "dispatched"}).astype({"ca": str})
     o = o[o.ca.isin(set(disp.ca))]  # cases the dispatch covers (a run may solve only some TPs)
     o = o.merge(disp[["ca", "o", "dispatched"]], on=["ca", "o"], how="left").fillna({"dispatched": 0.0})
+    # EMI's dispatch names traders by code (MRPL); FP files before 2022 by number (38486)
+    code = o.o.map(disp.drop_duplicates("o").set_index("o").Trader).dropna()
+    o["Trader"] = o.Trader.map(dict(zip(o.Trader[code.index], code))).fillna(o.Trader)
     p = inp.offer_parameters
     init = p[p.par == "initialMW"].merge(c[["ca", "dt", "t"]], on=["ca", "dt"])
-    init = init.assign(t=init.t - pd.Timedelta(minutes=5)).rename(columns={"value": "actual"})[["t", "o", "actual"]]
+    init = init.assign(t=init.t - pd.Timedelta(minutes=step)).rename(columns={"value": "actual"})[["t", "o", "actual"]]
     offered = _tranches(inp).groupby(["ca", "o"])["mw"].sum().rename("offered").reset_index()
     f = inp.records("i_dateTimeMNCnstrEnrgFactors", ["ca", "dt", "c", "o", "value"])
     fk = set(zip(*f[f.c.str.startswith("FK_")][["ca", "o"]].values.T))

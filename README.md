@@ -129,27 +129,40 @@ down. It logs a warning saying how much of the day's pricing time this affects.
 Days before real-time pricing use the same `Scenario` API. Their input is an `FP_*.gdx` file
 from the EMI archive, which vSPD 3.1.0 solves under that day's market rules (it switches rules on
 the date, e.g. dispatchable demand from 2014). Set `vspd3_dir` in `vspd.toml` to a vSPD 3.1.0
-install. `legacy.py` translates between the two formats, so changes, results and analysis are the same code:
+install. `legacy.py` translates between the two formats at the edges, so every change, result
+and analysis is the same code:
 
-* The old format has one case per trading period: `CaseID` is the TP label, `mode` is 'FP',
-  and each case prices all 1800 s of its TP. `prices()` are vSPD's node prices.
-* Available: `DemandChange`, `OfferChange`, `BidChange`, `OfferParameterChange`,
-  `FuelCostOffers`, `Comparison`, `analysis.marginal` and `analysis.binding`.
-* Not yet available:
-  * Branch and constraint changes. vSPD 3.1.0 has no overrides for them, so these raise an error.
-  * Changes that edit the GDX, such as new plant, `PumpedHydro` and `NewBranch`. These raise
-    `NotImplementedError`.
-  * `analysis.block_dispatch`, which needs 5-minute intervals.
-* vSPD 3.1.0 applies offer and bid overrides only where the value is >= 0, so a negative price
-  raises an error.
-* vSPD 3.1.0 writes no risk report, so `marginal` finds no risk setters on these days. It still
-  finds units carrying reserve.
-* Traders are numeric participant IDs (e.g. 38486), not codes.
-* `FuelCostOffers` knows only today's thermal plants. Plants that have since closed keep their
-  own offers, e.g. TCC (`SFD2201 SPL0`, closed 2022).
+* **Inputs.** `LegacyInputs` reads an FP file through the 5.x accessors. The old format has one
+  case per trading period: `CaseID` is the TP label, `mode` is 'FP', and each case prices all
+  1800 s of its TP. `prices()` are vSPD's node prices.
+* **GDX edits.** The changes edit a `LegacyContainer`, which shows the FP file under 5.x symbol
+  names and writes the edits back into the old symbols. New offers, bids, pnodes, traders and
+  branches are also added to the sets vSPD 3.1.0 uses as domains. Reading every symbol and
+  writing it back unchanged reproduces the base exactly (2020, 2021 and 2022 days).
+* **Overrides.** Demand, offer, bid and offer-parameter changes become vSPD 3.1.0 overrides.
+  3.1.0 has no branch or constraint overrides, so `BranchLimit`, `BranchOutage` and
+  `ConstraintLimit` edit the GDX copy instead.
 
-The base of 6 Jan 2020 TP1-2 reproduces the published final prices to within $0.005 (the
-published prices are rounded to 2 decimal places).
+Every change works on these days, and so do `marginal`, `binding` and `block_dispatch`, with
+these differences:
+
+* **Overrides.** vSPD 3.1.0 applies offer and bid overrides only where the value is >= 0, so a
+  negative price raises an error.
+* **Branch capacity.** Before 11 Dec 2020 a branch has one capacity for both directions, so
+  `BranchLimit(forward=..., backward=...)` with different values raises an error. From then on,
+  where a TP has no reverse ratings, vSPD 3.1.0 uses the forward capacity in both directions.
+* **Offer parameters.** 3.1.0 has no `maxFactorFIR`, `maxFactorSIR`, `solvedInitialMW` or
+  offer `dispatchable` parameter, so new offers are written without them.
+* **Price setters.** vSPD 3.1.0 writes no risk report, so `marginal` finds no risk setters on
+  these days. It still finds units carrying reserve.
+* **Traders.** The FP files give traders as numeric participant IDs (e.g. 38486).
+  `block_dispatch` shows codes (MRPL) where the dispatch it is given has them.
+* **`FuelCostOffers`.** It knows only today's thermal plants. Plants that have since closed keep
+  their own offers, e.g. TCC (`SFD2201 SPL0`, closed 2022).
+
+**Validation.** The base of 6 Jan 2020 TP1-2 reproduces the published final prices to within
+$0.005 (they are rounded to 2 decimal places). Its dispatch equals SPD's published final pricing
+dispatch exactly on 6 Jan 2020 and 15 Jun 2022.
 
 ## Comparing with the base
 
@@ -224,11 +237,19 @@ they cannot be re-solved; `emi.forecast_prices('NRSL', day, data_dir)` reads the
 
 Under block dispatch the system operator dispatches a group of stations together and the owner
 meets the total from any of them. `analysis.block_dispatch(inputs, dispatched)` compares, per hydro
-block (scheme and trader) and RTD interval, what was dispatched with what each station then
+block (scheme and trader) and interval, what was dispatched with what each station then
 generated (the next interval's `initialMW`, the telemetered output): MW `reallocated` between
 stations while the block meets its total, stations dispatched part way, and whether the block is
 the frequency keeper. `dispatched` is `analysis.dispatch(base_result)` or SPD's own,
 `emi.cleared_offers(day, data_dir)`, which needs no vSPD run (the two agree).
+
+Intervals are 5-minute RTD cases from 1 Nov 2022 and trading periods before. Before then, final
+pricing has one case per TP: its dispatch is the target for the end of the TP, and the next TP's
+`initialMW` is what the stations reached. The EMI archive of SPD's dispatch has no files for May
+to December 2021; on those days use `analysis.dispatch` of a base run. A 30-minute snapshot
+misses movement within the TP, so these numbers are not directly comparable with the 5-minute
+ones. On 6 Jan 2020, Mercury's Waikato stations moved 56 MW between them on average (96% of TPs),
+and Meridian's Waitaki stations 88 MW (89%).
 
 Over ten days from Nov 2023 to Jun 2026: Mercury's Waikato stations moved 29-69 MW between
 stations on average, in 76-100% of intervals; Meridian's Waitaki stations 17-67 MW (36-97%);
