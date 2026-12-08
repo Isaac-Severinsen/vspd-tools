@@ -24,7 +24,7 @@ from vspd_tools import Config, Scenario, dr
 
 def one_day(config: str, day: str, sites_csv: str, site: str, out: str, periods: list[str] | None,
             off_market: bool) -> str:
-    logging.basicConfig(level=logging.WARNING, format=f"%(asctime)s {day} %(levelname)s %(message)s")
+    logging.basicConfig(level=logging.WARNING, format=f"%(asctime)s {day} %(levelname)s %(message)s", force=True)
     cfg = Config.from_toml(config)
     sites = [s for s in dr.read_sites(sites_csv) if site.lower() in s.site.lower()]
     tag = f"{Path(out).name}_{day.replace('-', '')}"
