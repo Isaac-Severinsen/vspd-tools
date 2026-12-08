@@ -78,6 +78,13 @@ def main() -> None:
     agg.to_csv(out.with_name(f"{name}_totals.csv"))
     print(f"\n{len(done)} of {len(days)} days solved ({', '.join(sorted(set(days) - set(done))) or 'none missing'})")
     print(agg.round(0).to_string())
+    try:
+        from vspd_tools.plots import dr_days
+    except ImportError:
+        return
+    sites = ", ".join(s.site for s in dr.read_sites(a.sites) if a.site.lower() in s.site.lower())
+    dr_days(per_tp, out.with_name(f"{name}.png"), f"{sites}: DR bidding, {first:%d %b} to {last:%d %b %Y}")
+    print("chart:", out.with_name(f"{name}.png"))
 
 
 if __name__ == "__main__":

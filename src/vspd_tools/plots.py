@@ -96,3 +96,80 @@ def comparison(cmp, path: str | Path | None = None, title: str = ""):
     if path:
         fig.savefig(path, dpi=150)
     return fig
+
+
+DIVERGING = ["#0f4a96", "#338ced", "#efefef", "#ec4647", "#a32122"]  # blue <-> red, gray midpoint
+
+
+def dr_days(per_tp: pd.DataFrame, path: str | Path | None = None, title: str = "", strike: float | None = None,
+            scenario: str = "bidding"):
+    """A DR study over many days (``examples/dr_month.py``'s per-TP table, base and one scenario).
+    Four panels on a shared day axis: daily price, base and scenario; DR MW per day and TP;
+    change in price per day and TP; cumulative saving to other load and to the DR sites ($m)."""
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
+    from matplotlib.ticker import FuncFormatter
+
+    d = per_tp.assign(day=pd.to_datetime(per_tp.day), tp=per_tp.Period.str[2:].astype(int))
+    m = d[d.scenario == "base"].merge(d[d.scenario == scenario], on=["day", "tp"], suffixes=("_base", ""))
+    days = sorted(m.day.unique())
+    x = range(len(days))
+    daily = m.groupby("day")[["avg_price_base", "avg_price"]].mean()
+    grid = lambda col: m.pivot(index="tp", columns="day", values=col).reindex(columns=days)  # noqa: E731
+    mw, dp = grid("dr_mw"), grid("avg_price") - grid("avg_price_base")
+    cum = m.groupby("day").agg(others=("others_cost_base", "sum"), o=("others_cost", "sum"), dr=("dr_saving", "sum"))
+    cum = pd.DataFrame({"Other load": (cum.others - cum.o).cumsum() / 1e6, "DR sites": cum.dr.cumsum() / 1e6})
+
+    fig = plt.figure(figsize=(11, 11))
+    gs = fig.add_gridspec(4, 2, width_ratios=[40, 1], height_ratios=[3, 2.6, 2.6, 2.4], hspace=0.28, wspace=0.03)
+    axs = [fig.add_subplot(gs[i, 0]) for i in range(4)]
+    cmap = LinearSegmentedColormap.from_list("div", DIVERGING)
+
+    a = axs[0]
+    a.plot(x, daily.avg_price_base, color=BASE, lw=2, ls="--", marker="o", ms=4, label="Base")
+    a.plot(x, daily.avg_price, color=SERIES[0], lw=2, marker="o", ms=4, label="With DR bidding")
+    if strike is not None:
+        a.axhline(strike, color="#999999", lw=1, ls=":")
+        a.annotate(f"strike ${strike:,.0f}", (0, strike), xytext=(-4, -3), textcoords="offset points",
+                   color="#666666", fontsize=8, va="top", ha="left")
+    a.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"${v:,.0f}"))
+    a.set_ylabel("Price, daily mean of\nload-weighted TP price ($/MWh)", color=TEXT)
+    a.legend(frameon=False, fontsize=9, loc="upper right")
+
+    lim = max(abs(mw.min().min()), mw.max().max(), 1)
+    plim = max(dp.abs().stack().quantile(0.98), 1)  # the extremes saturate rather than wash out the rest
+    for a, z, norm, label in ((axs[1], mw, TwoSlopeNorm(0, -lim, lim), "DR, net MW\n(− curtailed, + extra load)"),
+                              (axs[2], dp, TwoSlopeNorm(0, -plim, plim), "Price change\n($/MWh)")):
+        im = a.imshow(z.to_numpy(), aspect="auto", cmap=cmap, norm=norm, interpolation="nearest",
+                      extent=(-0.5, len(days) - 0.5, z.index.max() + 0.5, z.index.min() - 0.5))
+        a.set_ylabel("Trading period", color=TEXT)
+        a.set_yticks([1, 12, 24, 36, 48])
+        cb = fig.colorbar(im, cax=fig.add_subplot(gs[axs.index(a), 1]), extend="both" if a is axs[2] else "neither")
+        cb.set_label(label, color=TEXT, fontsize=9)
+        cb.outline.set_visible(False)
+        cb.ax.tick_params(labelsize=8, colors=TEXT)
+
+    a = axs[3]
+    for (name, s), c, dy in zip(cum.items(), SERIES, (-10, 8)):  # other load's label below its line
+        a.plot(x, s, color=c, lw=2)
+        a.annotate(f"{name}: ${s.iloc[-1]:,.1f}m", (len(days) - 1, s.iloc[-1]), xytext=(-8, dy),
+                   textcoords="offset points", ha="right", va="top" if dy < 0 else "bottom", color=TEXT, fontsize=9)
+        a.plot(len(days) - 1, s.iloc[-1], "o", color=c, ms=6)
+    a.axhline(0, color="#999999", lw=0.8)
+    a.set_ylabel("Saving vs base,\ncumulative ($m)", color=TEXT)
+
+    for a in axs:
+        a.set_xlim(-0.5, len(days) - 0.5)
+        a.set_xticks(list(x)[::2])
+        a.set_xticklabels([f"{pd.Timestamp(t):%d %b}" for t in days[::2]] if a is axs[3] else [], rotation=0)
+        a.tick_params(colors=TEXT, labelsize=9)
+        if a in (axs[0], axs[3]):
+            _style(a)
+        else:
+            for s in a.spines.values():
+                s.set_visible(False)
+    if title:
+        axs[0].set_title(title, loc="left", color=TEXT, fontsize=13)
+    if path:
+        fig.savefig(path, dpi=150, bbox_inches="tight")
+    return fig
