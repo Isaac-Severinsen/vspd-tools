@@ -7,6 +7,14 @@
   `Days.storage_change` gives hydro water kept or used, cumulative across the days.
 * `scenario.base_run`: solve a day's base once and reuse it (was in `examples/common.py`).
 * Comments and docs: removed notes about the original author's machine.
+* `forecast`: a site's own price forecast as a blend of the base price and the published PRSS
+  forecast made `lead` TPs ahead. `dr.forecast_schedule`, `dr.cap_to_load` and
+  `dr.removal_changes` model DR that already operates out of market in the base day.
+* `setup_check.py`, `examples/fetch_days.py` and `docs/other_machines.md`: setting up another
+  machine, including one without admin rights or internet.
+* **Fix:** `DemandChange` removing more than a non-conforming node's bids carry in a PRSS case
+  made that case's load negative (the full removal), because vSPD uses node demand again once
+  the node's bids total 0 MW. The bids now keep 0.001 MW, and the shortfall is warned as before.
 
 ## 0.2.0 (7 Dec 2026)
 

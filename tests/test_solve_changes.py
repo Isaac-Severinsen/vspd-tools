@@ -21,7 +21,7 @@ def sc_runs(cfg):
     from vspd_tools import DemandChange, Scenario
 
     out = {"base": Scenario(DAY, periods=["TP12"]).run(cfg, "test_sc_base")}
-    for mw in (20.0, -10.0):
+    for mw in (20.0, -10.0, -40.0):
         out[mw] = Scenario(DAY, periods=["TP12"]).add(DemandChange("EDG0331", mw)).run(cfg, f"test_sc_edg{mw:+g}")
     return out
 
@@ -34,6 +34,16 @@ def test_scenario_demand_change_at_ncl_node_reaches_every_case(sc_runs, mw):
     assert sorted(n["mode"].value_counts().items()) == [("PRSS", 1), ("RTD", 5)]
     assert (n["dLoad (MW)"] - mw).abs().max() <= TOL
     assert any("carried by bids" in w for w in r.warnings)
+
+
+def test_removing_more_than_the_bids_carry_leaves_no_negative_load(sc_runs):
+    # the PRSS case's bids at EDG0331 total about 29.6 MW; cutting them to 0 used to bring back the
+    # node demand (0 there) plus the -40 MW override, i.e. -40 MW of load (vSPDsolve.gms line 752)
+    r = sc_runs[-40.0]
+    n = r.nodes()
+    prss = n[(n.Node == "EDG0331") & (n["mode"] == "PRSS")]
+    assert len(prss) == 1 and abs(prss["Load (MW)"].item()) <= TOL
+    assert any("could not be removed" in w for w in r.warnings)
 
 
 def test_scenario_weighted_price_is_published_seconds_average(sc_runs):

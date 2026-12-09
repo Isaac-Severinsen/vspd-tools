@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from vspd_tools.gdx import BID_SYMBOLS, add_bid_mw, scale_node_bids
+from vspd_tools.gdx import BID_RESIDUAL_MW, BID_SYMBOLS, add_bid_mw, scale_node_bids
 
 
 def _recs():
@@ -62,10 +62,12 @@ def test_scale_node_bids_proportionally():
     assert _eb(out, "S X") == _eb(_recs(), "S X")
 
 
-def test_scale_node_bids_floors_at_zero_and_reports_shortfall():
+def test_scale_node_bids_keeps_a_residual_and_reports_shortfall():
+    # bids cut to 0 MW would make vSPD use node demand + the override again (negative load)
     out, short = scale_node_bids(_recs(), CASE2, "N", -50.0)
     assert short == pytest.approx(10.0)
-    assert _eb(out, "N_R1")[("c2", "t2", "t1", "limitMW")] == 0.0
+    left = _eb(out, "N_R1")[("c2", "t2", "t1", "limitMW")] + _eb(out, "N_R2")[("c2", "t2", "t1", "limitMW")]
+    assert left == pytest.approx(BID_RESIDUAL_MW)
 
 
 def test_pnode_records_copy_host_buses_and_factors():

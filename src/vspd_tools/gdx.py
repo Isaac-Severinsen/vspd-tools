@@ -182,12 +182,18 @@ def add_bid_mw(recs: dict[str, pd.DataFrame], cases: pd.DataFrame, bid: str, nod
     return out
 
 
+BID_RESIDUAL_MW = 1e-3  # MW left in a node's bids by scale_node_bids
+
+
 def scale_node_bids(recs: dict[str, pd.DataFrame], cases: pd.DataFrame, node: str,
                     mw: float) -> tuple[dict[str, pd.DataFrame], float]:
     """Change the total limitMW of all bids at ``node`` by ``mw`` (< 0), proportionally.
 
-    Applied in each (ca, dt) of ``cases``.  Limits are floored at 0; returns the new records
-    and the largest MW that could not be removed (0 if the full change was applied).
+    Applied in each (ca, dt) of ``cases``.  The bids keep at least ``BID_RESIDUAL_MW`` in total:
+    vSPD ignores a node's fixed demand only while its bids total more than 0 MW
+    (vSPDsolve.gms line 752), so cutting them to 0 would bring back the node demand together
+    with the demand override, i.e. negative load.  Returns the new records and the largest MW
+    that could not be removed (0 if the full change was applied).
     """
     at = recs["i_dateTimeBidNode"].merge(cases[["ca", "dt"]].astype(str).drop_duplicates(), on=["ca", "dt"])
     at = at[at.n == node][["ca", "dt", "bd"]]
@@ -195,7 +201,7 @@ def scale_node_bids(recs: dict[str, pd.DataFrame], cases: pd.DataFrame, node: st
     lim = eb.merge(at, on=["ca", "dt", "bd"], how="left", indicator=True)["_merge"].eq("both").values
     lim &= (eb["cmp"] == "limitMW").values
     tot = eb[lim].groupby(["ca", "dt"])["value"].sum()
-    f = ((tot + mw) / tot).clip(lower=0).fillna(0)
+    f = ((tot + mw).clip(lower=BID_RESIDUAL_MW) / tot).clip(upper=1).fillna(0)
     short = float((-(tot + mw)).clip(lower=0).max()) if len(tot) else -mw
     idx = eb.index[lim]
     eb.loc[idx, "value"] = eb.loc[idx, "value"] * f.reindex(pd.MultiIndex.from_frame(eb.loc[idx, ["ca", "dt"]])).values
