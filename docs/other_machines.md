@@ -39,7 +39,8 @@ Copy the GAMS and Python installers, `wheelhouse\`, the repo, the vSPD folder an
 
 - Stop the machine from sleeping during a batch (a sleeping PC turned some 20-minute solves into
   6 hours): `powercfg /change standby-timeout-ac 0`, and set it back afterwards.
-- Run folders take about 270 MB per solved day. Keep only what the analysis needs.
+- Run folders take about 130 MB per solve; `vspd_tools.prune(folder)` cuts that to about 20 MB
+  once a run is finished (`inputs=True` also drops the input GDX copy). Keep only what you use.
 - Choosing `--workers`: start with half the logical cores and watch memory in Task Manager.
 
 Reference: the R5 3600 home PC (12 logical cores, 32 GB) solves the setup check's TP1 in

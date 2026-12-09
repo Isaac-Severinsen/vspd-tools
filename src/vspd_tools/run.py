@@ -89,6 +89,31 @@ class Run:
         (self.root / "run.json").write_text(json.dumps(d, indent=2, default=str))
 
 
+# Reports deleted by prune() by default: the two big ones (about 75 MB of a 130 MB day run).
+BIG_REPORTS = ("BranchResults_TP", "BusResults_TP")
+
+
+def prune(root: str | Path, drop: tuple[str, ...] = BIG_REPORTS, inputs: bool = False) -> int:
+    """Shrink a finished run folder; returns the bytes freed.
+
+    Deletes ``Programs/`` (a copy of vSPD), ``gams.log`` and the reports named in ``drop``.
+    ``inputs=True`` also deletes ``Input/``; a run whose GDX was edited (``scenario.json``
+    gdx_edited) can then no longer be reopened with ``Result.load``.
+    """
+    root = Path(root)
+    if json.loads((root / "run.json").read_text()).get("returncode") != 0:
+        raise ValueError(f"{root} did not finish; not pruned")
+    paths = [root / "Programs", root / "gams.log"] + [f for r in drop for f in root.glob(f"Output/*/*_{r}.csv")]
+    if inputs:
+        paths.append(root / "Input")
+    freed = 0
+    for q in paths:
+        files = [q] if q.is_file() else list(q.rglob("*")) if q.exists() else []
+        freed += sum(f.stat().st_size for f in files if f.is_file())
+        shutil.rmtree(q) if q.is_dir() else q.unlink(missing_ok=True)
+    return freed
+
+
 def is_pre_rtp(gdx: str | Path) -> bool:
     """A pre-RTP input (FP_*.gdx, days before 1 Nov 2022), solved by vSPD 3.1.0."""
     return Path(gdx).name.upper().startswith("FP_")

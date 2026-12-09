@@ -10,6 +10,8 @@
 * `forecast`: a site's own price forecast as a blend of the base price and the published PRSS
   forecast made `lead` TPs ahead. `dr.forecast_schedule`, `dr.cap_to_load` and
   `dr.removal_changes` model DR that already operates out of market in the base day.
+* `prune(run_folder)`: shrink a finished run from about 130 MB to about 20 MB (deletes the
+  copy of vSPD, the GAMS log and the branch and bus reports; optionally the input GDX copy).
 * `setup_check.py`, `examples/fetch_days.py` and `docs/other_machines.md`: setting up another
   machine, including one without admin rights or internet.
 * **Fix:** `DemandChange` removing more than a non-conforming node's bids carry in a PRSS case

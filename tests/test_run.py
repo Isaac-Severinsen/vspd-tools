@@ -94,3 +94,30 @@ def test_prepare_run_forces_spd_mode(fake_cfg):
     assert re.search(r"^\$setglobal opMode\s+SPD\s+! SPD for normal SPD run;", out, re.M)
     out = (prepare_run(fake_cfg, "r5", gdx, settings={"opMode": "DPS"}).programs / "vSPDsettings.inc").read_text()
     assert re.search(r"^\$setglobal opMode\s+DPS\s+!", out, re.M)
+
+
+def _fake_run(tmp_path, returncode=0):
+    root = tmp_path / "r"
+    for f in ["Programs/runvSPD.gms", "Input/x.gdx", "gams.log", "run.json"] + [
+            f"Output/r/r_{rep}.csv" for rep in ("NodeResults_TP", "BranchResults_TP", "BusResults_TP")]:
+        (root / f).parent.mkdir(parents=True, exist_ok=True)
+        (root / f).write_text("x" * 10)
+    (root / "run.json").write_text(json.dumps({"returncode": returncode}))
+    return root
+
+
+def test_prune_drops_the_vspd_copy_log_and_big_reports(tmp_path):
+    from vspd_tools import prune
+
+    root = _fake_run(tmp_path)
+    assert prune(root) == 40
+    left = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+    assert left == ["Input/x.gdx", "Output/r/r_NodeResults_TP.csv", "run.json"]
+    assert prune(root, inputs=True) == 10 and not (root / "Input").exists()
+
+
+def test_prune_refuses_an_unfinished_run(tmp_path):
+    from vspd_tools import prune
+
+    with pytest.raises(ValueError, match="did not finish"):
+        prune(_fake_run(tmp_path, returncode=None))
