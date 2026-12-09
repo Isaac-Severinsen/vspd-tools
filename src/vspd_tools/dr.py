@@ -12,6 +12,11 @@ when electricity is dearer (Tiwai).  Relative to the base day its load is theref
   in the previous TP of this same simulation was below its strike (TP1 uses the base TP1
   price).  Many sites reacting to the same past price can raise the price they reacted to.
 
+* **Already out of market in the base (status quo):** the historical load includes the sites,
+  run from their own forecast (:mod:`vspd_tools.forecast`).  :func:`forecast_schedule` simulates
+  that, :func:`cap_to_load` and :func:`removal_changes` take it out of node demand; adding the
+  bids to that gives the same sites in the market.
+
 :func:`compare` prices the outcomes for the DR sites and for everyone else.
 """
 from __future__ import annotations
@@ -72,6 +77,50 @@ def bidding_dispatch(res: Result, sites: list[DRSite]) -> pd.DataFrame:
     b = res.tp_bids().set_index("Bid")
     return pd.concat([b.loc[[pn], ["Period"]].assign(site=s.site, dr_mw=b.loc[[pn], "Cleared Bid (MW)"] - s.curtail_mw)
                       for s, pn in zip(sites, pnode_names(sites))], ignore_index=True)
+
+
+def forecast_schedule(sites: list[DRSite], forecast: pd.DataFrame) -> pd.DataFrame:
+    """Out-of-market schedule: each site runs at ``mw`` in TPs where its node's Forecast is below
+    its strike, else 0 (no ramps).  forecast: Period, Node, Forecast (``forecast.blend``).
+    Returns Period, site, Node, mw.  Raises if a site's node has no forecast for some TP."""
+    f = forecast[["Period", "Node", "Forecast"]]
+    s = pd.DataFrame([{"site": x.site, "Node": x.node, "strike": x.strike, "full": x.mw} for x in sites])
+    d = s.merge(f, on="Node", how="left")
+    if d.Forecast.isna().any():
+        miss = d[d.Forecast.isna()]
+        raise ValueError(f"no forecast for {miss.Node.nunique()} node(s) in TPs {sorted(set(miss.Period.dropna()))}"
+                         f" ({sorted(set(miss.Node))})")
+    d["mw"] = d.full.where(d.Forecast < d.strike, 0.0)
+    return d[["Period", "site", "Node", "mw"]].reset_index(drop=True)
+
+
+def node_min_load(inp) -> pd.DataFrame:
+    """Per Period and Node: the smallest fixed demand of the TP's RTD intervals (Inputs ``inp``)."""
+    p = inp.node_parameters
+    c = inp.cases[inp.cases["mode"] == "RTD"][["ca", "dt", "tp"]]
+    d = p[p.par == "demand"].merge(c, on=["ca", "dt"])
+    return d.groupby(["tp", "n"], as_index=False).value.min().rename(columns={"tp": "Period", "n": "Node", "value": "min_mw"})
+
+
+def cap_to_load(schedule: pd.DataFrame, min_load: pd.DataFrame) -> pd.DataFrame:
+    """Scale each node's scheduled MW down where it exceeds the node's load (``node_min_load``),
+    so removing it never leaves negative load; each cut is logged.  Adds column ``capped`` (MW cut)."""
+    s = schedule.merge(min_load, on=["Period", "Node"], how="left")
+    s["min_mw"] = s.min_mw.astype(float).fillna(0.0)
+    total = s.groupby(["Period", "Node"]).mw.transform("sum")
+    factor = (s.min_mw.clip(lower=0) / total).where(total > s.min_mw, 1.0).fillna(1.0)
+    s["capped"] = s.mw * (1 - factor)
+    s["mw"] = s.mw - s.capped
+    for r in s[s.capped > 0].itertuples():
+        log.warning("%s %s: %.1f MW scheduled but the node's load is %.1f MW; removing %.1f MW",
+                    r.Period, r.site, r.mw + r.capped, r.min_mw, r.mw)
+    return s.drop(columns="min_mw")
+
+
+def removal_changes(schedule: pd.DataFrame) -> list[DemandChange]:
+    """Take a schedule's load out of node demand, per node and TP: the base day without the sites."""
+    g = schedule.groupby(["Node", "Period"], sort=False).mw.sum()
+    return [DemandChange(n, -mw, period=tp) for (n, tp), mw in g.items() if mw > 0]
 
 
 @dataclass
