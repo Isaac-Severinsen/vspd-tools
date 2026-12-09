@@ -88,6 +88,9 @@ def bid_carried_cases(inp: Inputs, node: str, period: str = "All") -> pd.DataFra
     return out.merge(inp.cases_in(period)[["ca", "dt"]], on=["ca", "dt"])
 
 
+ZERO_NUDGE_MW = 1e-6  # see DemandChange._increment
+
+
 @dataclass
 class DemandChange(Change):
     """Add ``mw`` (negative to remove) to the load at ``node`` in ``period`` ('All' or 'TP<n>').
@@ -122,7 +125,17 @@ class DemandChange(Change):
     def override_records(self, inp: Inputs) -> dict[str, pd.DataFrame]:
         if self.mw == 0:
             return {}
-        return _rows("demand_overrides", (self.period, self.node, "All", "increment", self.mw))
+        return _rows("demand_overrides", (self.period, self.node, "All", "increment", self._increment(inp)))
+
+    def _increment(self, inp: Inputs) -> float:
+        """vSPD applies a node increment as the scale (demand + mw) / demand and skips a scale of
+        exactly 0 (vSPDoverrides.gms line 749), so removing a case's whole demand would change
+        nothing.  Where that would happen, ZERO_NUDGE_MW more is removed."""
+        if self.mw >= 0:
+            return self.mw
+        p = inp.node_parameters
+        d = p[(p.n == self.node) & (p.par == "demand")].merge(inp.cases_in(self.period)[["ca", "dt"]])
+        return self.mw - ZERO_NUDGE_MW if ((d.value + self.mw).abs() < 1e-9).any() else self.mw
 
     def needs_gdx(self, inp: Inputs) -> bool:
         return self.mw != 0 and len(bid_carried_cases(inp, self.node, self.period)) > 0

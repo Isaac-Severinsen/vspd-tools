@@ -105,3 +105,20 @@ def test_override_changes_take_effect(ovr_runs):
 def test_withdrawing_supply_never_lowers_a_price(ovr_runs):
     n = ovr_runs["withdraw"].compare(ovr_runs["base"]).nodes()
     assert n["dPrice ($/MWh)"].min() >= -TOL and n["dPrice ($/MWh)"].max() > 1  # and it does bite
+
+
+def test_removing_a_nodes_whole_demand_reaches_zero(cfg):
+    # vSPD skips a node demand override whose scale (demand + increment) / demand is exactly 0
+    # (vSPDoverrides.gms line 749); DemandChange removes 1e-6 MW more where that would happen
+    from vspd_tools import DemandChange, Scenario, emi
+    from vspd_tools.inputs import Inputs
+
+    inp = Inputs.open(emi.download(DAY, cfg.data_dir), cfg.gams_dir)
+    p = inp.node_parameters
+    d = p[(p.n == "HOR0331") & (p.par == "demand")].merge(inp.cases_in("TP1", "RTD")[["ca", "dt"]])
+    low = float(d.value.min())
+    base = Scenario(DAY, PERIODS).run(cfg, "test_sc_hor_base")
+    r = Scenario(DAY, PERIODS).add(DemandChange("HOR0331", -low, period="TP1")).run(cfg, "test_sc_hor_zero")
+    n = r.compare(base).nodes()
+    n = n[(n.Node == "HOR0331") & (n["mode"] == "RTD")]
+    assert len(n) == 6 and n["Load (MW)"].min() <= TOL and (n["dLoad (MW)"] + low).abs().max() <= TOL

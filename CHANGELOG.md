@@ -15,6 +15,9 @@
 * **Fix:** `DemandChange` removing more than a non-conforming node's bids carry in a PRSS case
   made that case's load negative (the full removal), because vSPD uses node demand again once
   the node's bids total 0 MW. The bids now keep 0.001 MW, and the shortfall is warned as before.
+* **Fix:** a `DemandChange` that removed a node's whole demand in some interval changed nothing
+  there: vSPD applies node increments as a scale and skips a scale of exactly 0
+  (vSPDoverrides.gms line 749). Such decreases now remove 1e-6 MW more.
 
 ## 0.2.0 (7 Dec 2026)
 

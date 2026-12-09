@@ -9,6 +9,7 @@ from vspd_tools import (
     BranchLimit,
     BranchOutage,
     ConstraintLimit,
+    DemandChange,
     OfferChange,
     OfferParameterChange,
 )
@@ -28,6 +29,8 @@ class StubInputs:
                                  columns=["ca", "dt", "o", "blk", "cmp", "value"])
     energy_bids = pd.DataFrame([("c1", "d1", "HLY0331 RHO99", "t1", "limitMW", 1.0)],
                                columns=["ca", "dt", "bd", "blk", "cmp", "value"])
+    node_parameters = pd.DataFrame([("c1", "d1", "N1", "demand", 20.0), ("c2", "d2", "N1", "demand", 25.0)],
+                                   columns=["ca", "dt", "n", "par", "value"])
 
     def cases_in(self, period="All", mode=None):
         return self._cases if period == "All" else self._cases[self._cases.tp == period]
@@ -46,6 +49,18 @@ def test_offer_change_records_component_before_block():
     assert ch.validate(INP) == []
     assert _rec(ch) == ("energy_offer_overrides", [["All", "HLY2201 HLY2", "limitMW", "t1", 80.0],
                                                    ["All", "HLY2201 HLY2", "price", "t1", 0.0]])
+
+
+@pytest.mark.parametrize("mw, period, expect", [
+    (-10.0, "All", -10.0),
+    (-20.0, "TP2", -20.0),          # TP2's demand is 25 MW: not removed completely
+    (-20.0, "All", -20.000001),     # c1 would be left at exactly 0, which vSPD ignores
+    (-25.0, "TP2", -25.000001),
+    (5.0, "All", 5.0),
+])
+def test_demand_change_never_leaves_exactly_zero(mw, period, expect):
+    (sym, df), = DemandChange("N1", mw, period=period).override_records(INP).items()
+    assert sym == "demand_overrides" and df.values.tolist() == [[period, "N1", "All", "increment", pytest.approx(expect, abs=1e-12)]]
 
 
 def test_tranche_missing_in_period():
