@@ -61,6 +61,7 @@ copy vspd.toml.example vspd.toml                      # then set the paths in it
 | [Rebidding and demand response](docs/rebidding.md) | Solving a day period by period with rebidders; DR bidding vs reacting to price |
 | [Days before 1 Nov 2022](docs/pre_rtp.md) | vSPD 3.1.0 and the old input format |
 | [Internals](docs/internals.md) | Lower-level functions and the package layout |
+| [Other machines](docs/other_machines.md) | Installing without admin rights or internet; `setup_check.py`; long batches |
 | [Contributing](CONTRIBUTING.md) | Development setup, tests, adding a change, house rules |
 | [Changelog](CHANGELOG.md) | What changed in each version |
 
