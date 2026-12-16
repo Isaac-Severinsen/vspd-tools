@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* `rebid.sequential(..., forecast=True)`: each period is first solved with the rebidders holding
+  their position (optional `Rebidder.hold`), and they see those prices as `state.forecast`; the
+  solve is reused when nobody moves. For simulating herding of out-of-market DR.
 * `run_days`: a change solved on consecutive days, each against its own base, with storage
   carried over. `PumpedHydro` starts each day where the last ended (`Change.next_day`), and
   `Days.storage_change` gives hydro water kept or used, cumulative across the days.

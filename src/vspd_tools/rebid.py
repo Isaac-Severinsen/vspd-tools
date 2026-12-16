@@ -16,10 +16,17 @@ dearer as its lake falls (a simple water-value curve)::
 
 Methods by other people only need to provide ``changes``.  Each TP is a separate vSPD run, and
 runs take about 15 s each, so a whole day takes about 12 minutes.
+
+With ``forecast=True`` each TP is first solved with every rebidder holding its current position
+(its optional ``hold(state)`` changes; none if it has no ``hold``), like a PRSS schedule that
+assumes nobody changes course.  Rebidders see those prices as ``state.forecast``.  If what they
+then return equals what they held, that solve is the TP's result; otherwise the TP is solved
+again (``<name>_<TP>``); a forecast solve that is not the result is deleted.
 """
 from __future__ import annotations
 
 import logging
+import shutil
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -43,6 +50,8 @@ class State:
               ``hydro.by_scheme(dstorage)`` sums it by scheme.
     storage:  start-of-day storage plus dstorage, by lake, if ``storage_start`` was given.
     results:  the TPs solved so far, as one Result (None before the first).
+    forecast: with ``sequential(..., forecast=True)``, this TP's price by node if every rebidder
+              holds its position; else None.
     """
 
     period: str
@@ -50,6 +59,7 @@ class State:
     dstorage: dict[str, float] = field(default_factory=dict)
     storage: dict[str, float] | None = None
     results: Result | None = None
+    forecast: pd.Series | None = None
 
 
 class Rebidder(Protocol):
@@ -57,12 +67,14 @@ class Rebidder(Protocol):
 
 
 def sequential(cfg: Config, scenario: Scenario, rebidders: list[Rebidder], name: str, base: Result,
-               storage_start: dict[str, float] | None = None, timeout: float | None = None) -> Result:
+               storage_start: dict[str, float] | None = None, timeout: float | None = None,
+               forecast: bool = False) -> Result:
     """Solve ``scenario`` TP by TP (runs ``<name>_<TP>``) with ``rebidders`` reacting.
 
     base: the base run of the same day, for the first TP's prices and for storage.  Without
           ``scenario.periods``, the periods the base solved are solved.
     storage_start: GWh by lake at the start of the day (e.g. ``hydro.read_storage(...).loc[day]``).
+    forecast: solve each TP first with the rebidders holding (``<name>_<TP>_fc``); see the module doc.
     """
     periods = scenario.periods or base.periods
     bp = base.prices()
@@ -70,9 +82,20 @@ def sequential(cfg: Config, scenario: Scenario, rebidders: list[Rebidder], name:
     parts: list[Result] = []
     for tp in periods:
         state.period = tp
+        held = None
+        if forecast:
+            held = [c for r in rebidders for c in (r.hold(state) if hasattr(r, "hold") else [])]
+            fc = Scenario(scenario.day, [tp], scenario.settings).add(*scenario.changes, *held)
+            fr = fc.run(cfg, f"{name}_{tp}_fc", timeout=timeout)
+            state.forecast = fr.prices().set_index("Node")["Price"]
         extra = [c for r in rebidders for c in r.changes(state)]
-        sc = Scenario(scenario.day, [tp], scenario.settings).add(*scenario.changes, *extra)
-        parts.append(sc.run(cfg, f"{name}_{tp}", timeout=timeout))
+        if held is not None and extra == held:
+            parts.append(fr)  # nobody changed course: the forecast solve is the result
+        else:
+            if held is not None:
+                shutil.rmtree(fr.runs[0].root)
+            sc = Scenario(scenario.day, [tp], scenario.settings).add(*scenario.changes, *extra)
+            parts.append(sc.run(cfg, f"{name}_{tp}", timeout=timeout))
         state.results = Result.combine(parts)
         state.prices = parts[-1].prices().set_index("Node")["Price"]
         for k, v in hydro.storage_change(parts[-1].compare(base)).groupby("lake")["dGWh"].sum().items():

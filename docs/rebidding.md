@@ -11,6 +11,14 @@ results so far. Rebidding methods written by other people plug in the same way. 
 below is one rebidder (`dr.ReactToLastPrice`). A water-value rebidder that prices hydro offers from
 `state.dstorage` is sketched in `rebid.py`. A day takes about 12 minutes (one vSPD run per period).
 
+With `forecast=True` each period is first solved with every rebidder holding its current position
+(its optional `hold(state)` changes), like a PRSS schedule that assumes nobody changes course.
+Rebidders then see that solve's prices as `state.forecast` before deciding. If nobody changes
+course, that solve is the period's result; otherwise the period is solved again with their
+changes. This is how herding is simulated: many sites see a low forecast, all switch on, and
+the price their combined load sets is not the one they forecast. It costs one to two runs per
+period.
+
 ## Demand response: bidding vs reacting to last period's price
 
 `vspd_tools.dr` compares two ways the same industrial DR sites (`examples/dr_sites.csv`:
