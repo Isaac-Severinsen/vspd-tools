@@ -21,7 +21,7 @@ def test_off_market_dr_reproduces_pre_refactor_runs_and_tracks_storage(cfg):
     """dr.off_market through rebid.sequential gives the same prices as the original hand-rolled loop."""
     from vspd_tools import Scenario, dr, hydro
 
-    sites = dr.read_sites(Path(__file__).parents[1] / "examples" / "dr_sites.csv")
+    sites = dr.read_sites(Path(__file__).parent / "data" / "dr_sites.csv")
     base = Scenario("2023-11-01", ["TP1", "TP2"]).run(cfg, "test_rb_base")
     res, dec = dr.off_market(cfg, "2023-11-01", sites, "test_rb_off", base)
     ref = pd.read_csv(DATA / "offmarket_20231101_TP1-2_prices.csv")

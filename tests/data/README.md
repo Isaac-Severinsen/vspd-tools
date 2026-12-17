@@ -10,3 +10,5 @@
 `offmarket_20231101_TP1-2_prices.csv`: TP price at every node from the off-market DR comparison
 (`examples/dr_comparison.py --day 2023-11-01`, sites in `examples/dr_sites.csv`), TP1 and TP2,
 solved by the pre-refactor `dr.off_market` on 5 Dec 2026. TP1 reacts to base prices, TP2 to TP1.
+
+`dr_sites.csv`: a copy of `examples/dr_sites.csv`, so tests do not depend on the examples.

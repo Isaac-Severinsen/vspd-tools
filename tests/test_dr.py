@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
@@ -22,7 +24,7 @@ SITES = [dr.DRSite("Smelter", "A", mw=55, strike=160, curtail_mw=110),
 
 
 def test_read_sites_example_file():
-    s = dr.read_sites("examples/dr_sites.csv")
+    s = dr.read_sites(Path(__file__).parent / "data" / "dr_sites.csv")
     assert len(s) == 28 and s[0].site == "NZAS Tiwai Point" and (s[0].mw, s[0].curtail_mw) == (55, 110)
 
 
