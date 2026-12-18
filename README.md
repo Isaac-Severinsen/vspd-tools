@@ -28,6 +28,8 @@ dr.compare(base).load_cost()     # per trading period: what the day's load pays,
 * **Days before real-time pricing too.** Days from 1 Nov 2022 run on vSPD 5.0.x. Earlier days run
   on vSPD 3.1.0 through the same API. The EMI archive goes back to 2009; days from 2020 to 2022 are
   tested. Input files are downloaded from the EA's EMI datasets as needed.
+* **Set up anywhere, solve elsewhere.** Only the solve needs GAMS and vSPD. Prepare runs on a
+  laptop, solve them on another PC with `vspd-tools solve`, and read the results back.
 * **Reproducible runs.** Each run gets its own folder with a copy of vSPD's `Programs/`, its
   inputs, outputs, a GAMS log, and a manifest of the changes and settings.
 
@@ -51,6 +53,10 @@ copy vspd.toml.example vspd.toml                      # then set the paths in it
 `vspd.toml` names your GAMS folder, your vSPD install(s), a folder for downloaded input files
 (about 40 MB a day), and a folder for runs.
 
+**No GAMS on this machine?** Scenarios can still be checked and prepared here, and solved on a PC
+that has GAMS and vSPD with `vspd-tools solve`. Install `gamspy_base` (matching `gamsapi`) for
+the GDX libraries; see [Laptop and solver PC](docs/remote.md).
+
 ## Documentation
 
 | Page | What it covers |
@@ -60,6 +66,7 @@ copy vspd.toml.example vspd.toml                      # then set the paths in it
 | [Reading the output](docs/analysis.md) | Binding constraints, price setters, block dispatch, forecast schedules |
 | [Rebidding and demand response](docs/rebidding.md) | Solving a day period by period with rebidders; DR bidding vs reacting to price |
 | [Days before 1 Nov 2022](docs/pre_rtp.md) | vSPD 3.1.0 and the old input format |
+| [Laptop and solver PC](docs/remote.md) | Set up scenarios without GAMS or vSPD, solve them on another PC with `vspd-tools solve` |
 | [Internals](docs/internals.md) | Lower-level functions and the package layout |
 | [Other machines](docs/other_machines.md) | Installing without admin rights or internet; `setup_check.py`; long batches |
 | [Contributing](CONTRIBUTING.md) | Development setup, tests, adding a change, house rules |

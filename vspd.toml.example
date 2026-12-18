@@ -1,6 +1,6 @@
 # Copy to vspd.toml and edit.  Paths may contain spaces.
 [paths]
-gams_dir = 'C:\GAMS\50'
+gams_dir = 'C:\GAMS\50'      # gams_dir and vspd_dir: only on a machine that solves (docs/remote.md)
 vspd_dir = 'C:\Claude\Electricity\vSPD\vSPD-5.0.6\vSPD-5.0.6'  # read only (note the nested folder)
 vspd3_dir = 'C:\Claude\Electricity\vSPD\vSPD-v.3.1.0\vSPD-v.3.1.0'  # optional: days before 1 Nov 2022
 data_dir = 'C:\Claude\Electricity\vspd-data'   # GDX store: <data_dir>\GDX\<year>\

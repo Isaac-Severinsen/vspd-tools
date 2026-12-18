@@ -1,5 +1,8 @@
 # Running on another Windows machine
 
+This page sets up a machine that solves. To set up scenarios on a laptop without GAMS and solve
+them here, see [Laptop and solver PC](remote.md).
+
 None of this needs admin rights. Finish with `python setup_check.py`: it checks each step and
 stops at the first problem with what to do.
 

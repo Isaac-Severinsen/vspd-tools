@@ -41,12 +41,14 @@ def fake_cfg(tmp_path, settings_text):
     data.mkdir()
     (data / "Pricing_20250321.gdx").write_bytes(b"gdx")
     (data / "ovr.gdx").write_bytes(b"gdx")
-    return Config(tmp_path / "gams", tmp_path / "vspd", data, tmp_path / "runs")
+    (tmp_path / "gams").mkdir()
+    (tmp_path / "gams" / "gams.exe").write_text("x")
+    return Config(tmp_path / "store", tmp_path / "runs", tmp_path / "gams", tmp_path / "vspd")
 
 
 def test_prepare_run_layout(fake_cfg):
-    run = prepare_run(fake_cfg, "r1", [fake_cfg.data_dir / "Pricing_20250321.gdx"],
-                      override_gdx=fake_cfg.data_dir / "ovr.gdx", periods=["TP1", "TP2"])
+    run = prepare_run(fake_cfg, "r1", [fake_cfg.runs_dir.parent / "data" / "Pricing_20250321.gdx"],
+                      override_gdx=fake_cfg.runs_dir.parent / "data" / "ovr.gdx", periods=["TP1", "TP2"])
     p = run.programs
     assert (run.root / "Input" / "Pricing_20250321.gdx").exists()
     assert (run.root / "Override" / "ovr.gdx").exists()
@@ -62,7 +64,7 @@ def test_prepare_run_layout(fake_cfg):
 
 
 def test_prepare_run_no_override_and_overwrite(fake_cfg):
-    gdx = [fake_cfg.data_dir / "Pricing_20250321.gdx"]
+    gdx = [fake_cfg.runs_dir.parent / "data" / "Pricing_20250321.gdx"]
     run = prepare_run(fake_cfg, "r2", gdx)
     assert "vSPDinputOvrdData             ''" in (run.programs / "vSPDsettings.inc").read_text()
     with pytest.raises(FileExistsError):
@@ -71,7 +73,7 @@ def test_prepare_run_no_override_and_overwrite(fake_cfg):
 
 
 def test_pre_rtp_gdx_needs_vspd3_dir_and_uses_it(fake_cfg):
-    fp = fake_cfg.data_dir / "FP_20200106_F.gdx"
+    fp = fake_cfg.runs_dir.parent / "data" / "FP_20200106_F.gdx"
     fp.write_bytes(b"gdx")
     with pytest.raises(ValueError, match="vspd3_dir"):
         prepare_run(fake_cfg, "r3", [fp])
@@ -79,21 +81,47 @@ def test_pre_rtp_gdx_needs_vspd3_dir_and_uses_it(fake_cfg):
     shutil.copytree(fake_cfg.vspd_dir, v3)
     (v3 / "Programs" / "only_in_3.gms").write_text("x")
     cfg3 = dataclasses.replace(fake_cfg, vspd3_dir=v3)
-    assert (prepare_run(cfg3, "r3", [fp]).programs / "only_in_3.gms").exists()
-    assert not (prepare_run(cfg3, "r4", [fake_cfg.data_dir / "Pricing_20250321.gdx"]).programs / "only_in_3.gms").exists()
+    assert (prepare_run(cfg3, "r3", [fp], overwrite=True).programs / "only_in_3.gms").exists()  # r3 was staged
+    assert not (prepare_run(cfg3, "r4", [fake_cfg.runs_dir.parent / "data" / "Pricing_20250321.gdx"]).programs / "only_in_3.gms").exists()
     with pytest.raises(ValueError, match="one run"):
-        prepare_run(cfg3, "r5", [fp, fake_cfg.data_dir / "Pricing_20250321.gdx"])
+        prepare_run(cfg3, "r5", [fp, fake_cfg.runs_dir.parent / "data" / "Pricing_20250321.gdx"])
 
 
 def test_prepare_run_forces_spd_mode(fake_cfg):
     # an install left in DPS mode (as the vSPD 5.0.6 copy on the new PC was) still runs as SPD
     s = fake_cfg.vspd_dir / "Programs" / "vSPDsettings.inc"
     s.write_text(s.read_text().replace("opMode                          SPD", "opMode                          DPS"))
-    gdx = [fake_cfg.data_dir / "Pricing_20250321.gdx"]
+    gdx = [fake_cfg.runs_dir.parent / "data" / "Pricing_20250321.gdx"]
     out = (prepare_run(fake_cfg, "r4", gdx).programs / "vSPDsettings.inc").read_text()
     assert re.search(r"^\$setglobal opMode\s+SPD\s+! SPD for normal SPD run;", out, re.M)
     out = (prepare_run(fake_cfg, "r5", gdx, settings={"opMode": "DPS"}).programs / "vSPDsettings.inc").read_text()
     assert re.search(r"^\$setglobal opMode\s+DPS\s+!", out, re.M)
+
+
+def test_stage_names_downloaded_inputs_and_install_fetches_them(fake_cfg, monkeypatch):
+    from vspd_tools import run as run_mod
+
+    store = fake_cfg.data_dir / "GDX" / "2025"
+    store.mkdir(parents=True)
+    (store / "Pricing_20250321.gdx").write_bytes(b"day")
+    edited = fake_cfg.runs_dir.parent / "data" / "Pricing_20250321.gdx"
+    r = run_mod.stage(fake_cfg, "s1", [store / "Pricing_20250321.gdx"], periods=["TP3"])
+    assert not (r.root / "Input" / "Pricing_20250321.gdx").exists() and not r.programs.exists()
+    assert run_mod.stage(fake_cfg, "s2", [edited]).root.joinpath("Input", "Pricing_20250321.gdx").read_bytes() == b"gdx"
+    fetched = []
+    monkeypatch.setattr("vspd_tools.emi.download", lambda day, d: fetched.append(day) or store / "Pricing_20250321.gdx")
+    moved = fake_cfg.runs_dir.parent / "elsewhere"
+    r.root.rename(moved)  # a run folder carried to another machine
+    r = run_mod.install(fake_cfg, run_mod.Run.load(moved))
+    assert [str(d) for d in fetched] == ["2025-03-21"] and (moved / "Input" / "Pricing_20250321.gdx").read_bytes() == b"day"
+    assert (r.programs / "vSPDtpsToSolve.inc").read_text() == "/\nTP3\n/\n"
+    assert "$setglobal runName                       s1" in (r.programs / "vSPDsettings.inc").read_text()
+
+
+def test_config_needs_no_gams_or_vspd(tmp_path):
+    (tmp_path / "vspd.toml").write_text(f"[paths]\ndata_dir = '{tmp_path}'\nruns_dir = '{tmp_path}'\n")
+    cfg = Config.from_toml(tmp_path / "vspd.toml")
+    assert cfg.gams_dir is None and not cfg.can_solve
 
 
 def _fake_run(tmp_path, returncode=0):

@@ -27,11 +27,34 @@ NODE_BUS = "i_dateTimeNodeBus"
 _COLS = ["ca", "dt", "n", "par", "value"]
 
 
-def load(path: str | Path, gams_dir: str | Path, symbols: list[str] | None = None):
-    """Load a GDX into a ``gams.transfer.Container`` (all symbols unless ``symbols`` given)."""
+def system_dir(gams_dir: str | Path | None = None) -> Path | None:
+    """A GAMS system directory for ``gams.transfer``: ``gams_dir`` if it exists, else the one in
+    the ``gamspy_base`` package (GDX files without a GAMS install), else None (gams.transfer
+    then looks for a GAMS install itself)."""
+    if gams_dir and Path(gams_dir).is_dir():
+        return Path(gams_dir)
+    try:
+        import gamspy_base
+    except ImportError:
+        return None
+    return Path(gamspy_base.directory)
+
+
+def container(gams_dir: str | Path | None = None):
+    """An empty ``gams.transfer.Container`` (see :func:`system_dir`)."""
     import gams.transfer as gt
 
-    c = gt.Container(system_directory=str(gams_dir))
+    d = system_dir(gams_dir)
+    try:
+        return gt.Container(system_directory=str(d) if d else None)
+    except Exception as e:
+        raise RuntimeError("reading or writing GDX files needs GAMS or, without it, "
+                           "pip install gamspy_base==<your gamsapi version>") from e
+
+
+def load(path: str | Path, gams_dir: str | Path | None = None, symbols: list[str] | None = None):
+    """Load a GDX into a ``gams.transfer.Container`` (all symbols unless ``symbols`` given)."""
+    c = container(gams_dir)
     c.read(str(path), symbols=symbols)
     return c
 

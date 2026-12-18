@@ -1,6 +1,6 @@
 # Internals
 
-[README](../README.md) · [Scenarios](scenarios.md) · [Reading the output](analysis.md) · [Rebidding and DR](rebidding.md) · [Before Nov 2022](pre_rtp.md) · [Internals](internals.md)
+[README](../README.md) · [Scenarios](scenarios.md) · [Reading the output](analysis.md) · [Rebidding and DR](rebidding.md) · [Before Nov 2022](pre_rtp.md) · [Laptop and solver PC](remote.md) · [Internals](internals.md)
 
 For changes the `Scenario` API does not cover, and for people working on the package (see also
 [CONTRIBUTING](../CONTRIBUTING.md)).
@@ -15,21 +15,28 @@ from vspd_tools import Config, emi, execute, gdx, overrides, prepare_run
 
 cfg = Config.from_toml("vspd.toml")
 src = emi.download(date(2025, 3, 21), cfg.data_dir)
-o = overrides.write_override(cfg.runs_dir / "ovrd.gdx", cfg.gams_dir, demand_overrides=...)
+o = overrides.write_override(cfg.runs_dir / "ovrd.gdx", cfg.gdx_dir, demand_overrides=...)
 run = execute(cfg, prepare_run(cfg, "my_run", [src], override_gdx=o, periods=["TP1"]))
-c = gdx.load(src, cfg.gams_dir)          # edit a copy of the input GDX, then gdx.write(c, path)
+c = gdx.load(src, cfg.gdx_dir)            # edit a copy of the input GDX, then gdx.write(c, path)
 ```
 
 `prepare_run(..., settings={"useReserveModel": 0})` changes any `$setglobal`/`Scalar` in the run's
 copy of `vSPDsettings.inc`. A name that does not exist raises an error. `periods=["TP1"]` restricts
 the solve to the listed trading periods.
 
+`prepare_run` is `run.stage` (the run folder without vSPD: inputs, override, `run.json`; no GAMS
+needed) followed by `run.install` (a copy of vSPD's `Programs/` with the run's settings, and any
+input day not yet in `Input/`). `run.solve(cfg, folder)` installs and executes a staged folder;
+it is what `vspd-tools solve` does. `cfg.gdx_dir` is GAMS's folder, or `gamspy_base`'s on a
+machine without GAMS.
+
 ## Layout
 
 ```
 src/vspd_tools/
   config.py     paths (TOML)
-  run.py        run directory, settings edits, GAMS execution
+  run.py        run directory: stage (no GAMS needed), install, execute; settings edits
+  jobs.py       the vspd-tools command: solve prepared runs and script jobs, list them
   overrides.py  override GDX builder (symbols from vSPD_Overrides/howtoread.inc)
   gdx.py        load / edit / write input GDX (node demand, bids, pnodes, offers)
   emi.py        EMI Azure blob listing and download

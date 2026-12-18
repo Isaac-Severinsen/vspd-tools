@@ -26,11 +26,11 @@ class Inputs:
 
     pre_rtp = False  # True for FP_*.gdx (before 1 Nov 2022), see :mod:`vspd_tools.pre_rtp`
 
-    def __init__(self, path: str | Path, gams_dir: str | Path):
-        self.path, self.gams_dir = Path(path), Path(gams_dir)
+    def __init__(self, path: str | Path, gams_dir: str | Path | None = None):
+        self.path, self.gams_dir = Path(path), gams_dir
 
     @staticmethod
-    def open(path: str | Path, gams_dir: str | Path) -> Inputs:
+    def open(path: str | Path, gams_dir: str | Path | None = None) -> Inputs:
         """Inputs of either format: Pricing_*.gdx (vSPD 5.x) or FP_*.gdx (vSPD 3.1.0)."""
         from .pre_rtp import PreRTPInputs
         from .run import is_pre_rtp

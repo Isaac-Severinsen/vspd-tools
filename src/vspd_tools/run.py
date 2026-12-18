@@ -1,5 +1,13 @@
 r"""Prepare a self-contained vSPD run directory and execute ``runvSPD.gms``.
 
+A run is made in two steps, which may be on different machines:
+
+* :func:`stage` (no GAMS or vSPD needed): ``Input/``, ``Override/`` and ``run.json`` with the
+  settings and periods.  An input GDX from ``data_dir`` (an unedited EMI file) is not copied:
+  the solving machine fetches it into its own ``data_dir``.
+* :func:`solve` (GAMS and vSPD): :func:`install` copies ``Programs/``, writes the settings files
+  and fetches missing inputs, then :func:`execute` runs vSPD.
+
 ``runvSPD.gms`` writes into its own folder (``Programs/lst``, ``vSPDcase.inc``,
 ``ProgressReport.txt``) and into ``..\Output``.  To keep the vSPD install pristine,
 every run gets a fresh copy of ``Programs/`` in its own directory::
@@ -75,6 +83,13 @@ class Run:
     settings: dict[str, object] = field(default_factory=dict)
     returncode: int | None = None
     seconds: float | None = None
+    periods: list[str] | None = None
+
+    @classmethod
+    def load(cls, root: str | Path) -> Run:
+        """The run in folder ``root`` (its run.json), wherever the folder now is."""
+        root = Path(root)
+        return cls(**{**json.loads((root / "run.json").read_text()), "root": root})
 
     @property
     def programs(self) -> Path:
@@ -129,7 +144,7 @@ def vspd_install(cfg: Config, gdx_files: list[str | Path]) -> Path:
     return Path(cfg.vspd3_dir if pre == {True} else cfg.vspd_dir)
 
 
-def prepare_run(
+def stage(
     cfg: Config,
     name: str,
     gdx_files: list[str | Path],
@@ -138,48 +153,83 @@ def prepare_run(
     periods: list[str] | None = None,
     overwrite: bool = False,
 ) -> Run:
-    """Create ``<runs_dir>/<name>`` ready for :func:`execute`.
+    """Create ``<runs_dir>/<name>`` with everything but vSPD itself (no GAMS or vSPD needed).
 
-    gdx_files:    input GDX files (one per day).  They are copied into ``Input/``.
+    gdx_files:    input GDX files (one per day).  Files in ``cfg.data_dir`` (as downloaded from
+                  EMI) are named only; others (edited copies) are copied into ``Input/``.
     override_gdx: optional override GDX (see :mod:`vspd_tools.overrides`).
     settings:     extra ``vSPDsettings.inc`` changes, e.g. ``{"useReserveModel": 0}``.
     periods:      trading periods to solve, e.g. ``["TP1"]``; default all.
     """
+    if len({is_pre_rtp(g) for g in gdx_files}) > 1:
+        raise ValueError("FP_*.gdx (vSPD 3.1.0) and Pricing_*.gdx (vSPD 5.x) cannot be solved in one run")
     root = Path(cfg.runs_dir) / name
     if root.exists():
         if not overwrite:
             raise FileExistsError(f"{root} exists; pass overwrite=True to replace it")
         shutil.rmtree(root)
-    shutil.copytree(vspd_install(cfg, gdx_files) / "Programs", root / "Programs", ignore=_COPY_IGNORE)
-    for sub in ("Input", "Override", "Output"):
-        (root / sub).mkdir()
-
-    stems = []
+    for sub in ("Input", "Override"):
+        (root / sub).mkdir(parents=True)
+    data = Path(cfg.data_dir).resolve()
     for g in map(Path, gdx_files):
-        shutil.copy2(g, root / "Input" / g.name)
-        stems.append(g.stem)
-
+        if data not in g.resolve().parents:
+            shutil.copy2(g, root / "Input" / g.name)
     ovrd_stem = ""
     if override_gdx is not None:
         o = Path(override_gdx)
         shutil.copy2(o, root / "Override" / o.name)
         ovrd_stem = o.stem
-
-    # vSPD paths are relative to Programs (%system.fp%), so a copied tree is self-consistent.
     # opMode is forced to a normal SPD run unless the caller asks otherwise: the install's own
     # vSPDsettings.inc may have been left in another mode (e.g. DPS, demand price sensitivity).
     changes: dict[str, object] = {"runName": name, "vSPDinputOvrdData": f"'{ovrd_stem}'", "opMode": "SPD"}
     changes.update(settings or {})
-    s = root / "Programs" / "vSPDsettings.inc"
-    s.write_text(edit_settings(s.read_text(), changes))
-    (root / "Programs" / "vSPDfileList.inc").write_text(gams_list(stems))
-    if periods:
-        (root / "Programs" / "vSPDtpsToSolve.inc").write_text("/\n" + "\n".join(periods) + "\n/\n")
-
-    run = Run(name, root, stems, ovrd_stem or None, changes)
+    run = Run(name, root, [Path(g).stem for g in gdx_files], ovrd_stem or None, changes, periods=periods)
     run.write_manifest()
-    log.info("prepared run %s at %s", name, root)
+    log.info("staged run %s at %s", name, root)
     return run
+
+
+def install(cfg: Config, run: Run) -> Run:
+    """Make a staged run solvable here: a copy of vSPD's ``Programs/`` with the run's settings,
+    file list and periods, and every input GDX in ``Input/`` (fetched into ``data_dir`` if missing)."""
+    from .emi import download
+
+    for stem in run.inputs:
+        if not (run.root / "Input" / f"{stem}.gdx").exists():
+            src = download(_day_of(stem), cfg.data_dir)
+            shutil.copy2(src, run.root / "Input" / f"{stem}.gdx")
+    shutil.rmtree(run.programs, ignore_errors=True)
+    shutil.rmtree(run.root / "Output", ignore_errors=True)
+    shutil.copytree(vspd_install(cfg, [f"{s}.gdx" for s in run.inputs]) / "Programs", run.programs, ignore=_COPY_IGNORE)
+    (run.root / "Output").mkdir()
+    # vSPD paths are relative to Programs (%system.fp%), so a copied tree is self-consistent.
+    s = run.programs / "vSPDsettings.inc"
+    s.write_text(edit_settings(s.read_text(), run.settings))
+    (run.programs / "vSPDfileList.inc").write_text(gams_list(run.inputs))
+    if run.periods:
+        (run.programs / "vSPDtpsToSolve.inc").write_text("/\n" + "\n".join(run.periods) + "\n/\n")
+    return run
+
+
+def _day_of(stem: str):
+    from datetime import datetime
+    return datetime.strptime(re.search(r"\d{8}", stem).group(0), "%Y%m%d").date()
+
+
+def prepare_run(cfg: Config, name: str, gdx_files: list[str | Path], override_gdx: str | Path | None = None,
+                settings: dict[str, object] | None = None, periods: list[str] | None = None,
+                overwrite: bool = False) -> Run:
+    """:func:`stage` and :func:`install`: ``<runs_dir>/<name>`` ready for :func:`execute`."""
+    return install(cfg, stage(cfg, name, gdx_files, override_gdx, settings, periods, overwrite))
+
+
+def solve(cfg: Config, root: str | Path, timeout: float | None = None) -> Run:
+    """Solve the staged (or earlier failed) run in folder ``root`` here."""
+    if not cfg.can_solve:
+        raise RuntimeError(f"cannot solve {root} here: set gams_dir and vspd_dir in vspd.toml")
+    run = Run.load(root)
+    run.returncode = run.seconds = None
+    return execute(cfg, install(cfg, run), timeout=timeout)
 
 
 def execute(cfg: Config, run: Run, timeout: float | None = None) -> Run:

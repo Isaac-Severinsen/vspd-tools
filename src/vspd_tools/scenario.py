@@ -6,10 +6,12 @@
     base = Scenario("2025-03-21", periods=["TP12"]).run(cfg, "base")
     res.compare(base).prices()
 
-``run`` validates every change first (a typo'd node raises before anything is solved), then
+``prepare`` validates every change first (a typo'd node raises before anything is solved), then
 writes one override GDX (if any change uses that route) and one edited copy of the input GDX
-(if any change needs it), runs vSPD in ``<runs_dir>/<name>/`` and records the changes and
-warnings in ``scenario.json`` next to vSPD's ``run.json``.
+(if any change needs it) to ``<runs_dir>/<name>/``, and records the changes and warnings in
+``scenario.json`` next to vSPD's ``run.json``.  It needs no GAMS or vSPD.  ``run`` prepares
+and solves; on a machine without GAMS and vSPD, solve prepared folders elsewhere with
+``vspd-tools solve`` (see ``docs/remote.md``).
 """
 from __future__ import annotations
 
@@ -25,7 +27,7 @@ import pandas as pd
 from . import emi, gdx, overrides, pre_rtp, results
 from .config import Config
 from .inputs import Inputs
-from .run import Run, execute, prepare_run
+from .run import Run, solve, stage
 
 log = logging.getLogger(__name__)
 HOURS_PER_TP = 0.5
@@ -43,11 +45,24 @@ class Scenario:
         return self
 
     def run(self, cfg: Config, name: str, overwrite: bool = True, timeout: float | None = None) -> Result:
-        """Solve the scenario.  ``timeout`` (s) stops GAMS, e.g. if vSPD falls into slow branch-flow
-        MIP re-solves (it does this when it finds non-physical flows)."""
+        """Prepare and solve the scenario.  ``timeout`` (s) stops GAMS, e.g. if vSPD falls into slow
+        branch-flow MIP re-solves (it does this when it finds non-physical flows)."""
+        run, inp = self._prepare(cfg, name, overwrite)
+        if not cfg.can_solve:
+            raise RuntimeError(f"prepared {run.root}, but GAMS and vSPD are not here: "
+                               f"solve it with 'vspd-tools solve' on a machine that has them")
+        solve(cfg, run.root, timeout=timeout)
+        return Result.load(cfg, name, inp)
+
+    def prepare(self, cfg: Config, name: str, overwrite: bool = True) -> Run:
+        """Check the changes and write the run folder ``<runs_dir>/<name>``, ready to solve
+        here or on another machine (``vspd-tools solve``).  Needs no GAMS or vSPD."""
+        return self._prepare(cfg, name, overwrite)[0]
+
+    def _prepare(self, cfg: Config, name: str, overwrite: bool) -> tuple[Run, Inputs]:
         Path(cfg.runs_dir).mkdir(parents=True, exist_ok=True)
         src = emi.download(self.day, cfg.data_dir)  # no download if already in data_dir
-        inp = Inputs.open(src, cfg.gams_dir)
+        inp = Inputs.open(src, cfg.gdx_dir)
         warnings = [w for ch in self.changes for w in ch.validate(inp)]
         for p in self.periods or []:
             if p not in inp.periods:
@@ -63,12 +78,12 @@ class Scenario:
             ovrd, gdx_in = None, src
             v3 = pre_rtp.override_records(recs, inp.periods) if inp.pre_rtp else recs  # vSPD 3.1.0's symbols
             if v3:
-                ovrd = overrides.write_override(Path(tmp) / f"ovrd_{name}.gdx", cfg.gams_dir,
+                ovrd = overrides.write_override(Path(tmp) / f"ovrd_{name}.gdx", cfg.gdx_dir,
                                                 pre_rtp.OVERRIDE_SYMBOLS if inp.pre_rtp else overrides.OVERRIDE_SYMBOLS,
                                                 **v3)
             in_gdx = inp.pre_rtp and bool(set(recs) & set(pre_rtp.IN_GDX))  # 3.1.0 has no such overrides
             if in_gdx or any(ch.needs_gdx(inp) for ch in self.changes):
-                c = gdx.load(src, cfg.gams_dir)  # a fresh copy: inp keeps the original for validation
+                c = gdx.load(src, cfg.gdx_dir)  # a fresh copy: inp keeps the original for validation
                 if inp.pre_rtp:
                     c = pre_rtp.PreRTPContainer(c, inp)
                 for ch in self.changes:
@@ -78,18 +93,15 @@ class Scenario:
                 gdx_in = gdx.write(c, Path(tmp) / src.name)  # same file name = same vSPD case name
             for w in warnings:
                 log.warning(w)
-            run = prepare_run(cfg, name, [gdx_in], override_gdx=ovrd, settings=self.settings,
-                              periods=self.periods, overwrite=overwrite)
+            run = stage(cfg, name, [gdx_in], override_gdx=ovrd, settings=self.settings,
+                        periods=self.periods, overwrite=overwrite)
 
         (run.root / "scenario.json").write_text(json.dumps({
             "day": self.day.isoformat(), "source_gdx": str(src), "periods": self.periods,
             "settings": self.settings, "gdx_edited": gdx_in != src, "override": ovrd is not None,
             "changes": [{"type": type(ch).__name__, **dataclasses.asdict(ch)} for ch in self.changes],
             "warnings": warnings}, indent=2))
-        execute(cfg, run, timeout=timeout)
-        if gdx_in != src:  # results read offers, bids and pnodes from the GDX actually solved
-            inp = Inputs.open(run.root / "Input" / src.name, cfg.gams_dir)
-        return Result([run], inp, warnings)
+        return run, inp
 
 
 def base_run(cfg: Config, day: str | date, periods: list[str] | None = None, name: str | None = None) -> Result:
@@ -138,17 +150,26 @@ class Result:
         self.runs, self.inputs, self.warnings = runs, inputs, warnings or []
 
     @classmethod
-    def load(cls, cfg: Config, name: str) -> Result:
-        """A finished run in ``cfg.runs_dir``, written by :meth:`Scenario.run`, without solving it again."""
+    def load(cls, cfg: Config, name: str | Path, inputs: Inputs | None = None) -> Result:
+        """A finished run, written by :meth:`Scenario.run` or solved by ``vspd-tools solve``,
+        without solving it again: ``name`` in ``cfg.runs_dir``, or the run's folder.  ``inputs``:
+        the unedited day's inputs, if already open."""
         root = Path(cfg.runs_dir) / name
         meta = json.loads((root / "scenario.json").read_text())
-        run = Run(**{**json.loads((root / "run.json").read_text()), "root": root})
-        src = Path(meta["source_gdx"])
-        gdx_in = root / "Input" / src.name if meta.get("gdx_edited") else src
-        return cls([run], Inputs.open(gdx_in, cfg.gams_dir), meta["warnings"])
+        run = Run.load(root)
+        if run.returncode != 0:
+            raise RuntimeError(f"{root} has not been solved" + ("" if run.returncode is None else " (it failed)"))
+        src = Path(meta["source_gdx"]).name
+        if meta.get("gdx_edited"):  # results read offers, bids and pnodes from the GDX actually solved
+            inputs = Inputs.open(root / "Input" / src, cfg.gdx_dir)
+        elif inputs is None:  # the day as downloaded: here, or wherever this machine keeps it
+            here = root / "Input" / src
+            gdx_in = here if here.exists() else emi.download(date.fromisoformat(meta["day"]), cfg.data_dir)
+            inputs = Inputs.open(gdx_in, cfg.gdx_dir)
+        return cls([run], inputs, meta["warnings"])
 
     @classmethod
-    def from_output(cls, output_dir: str | Path, gdx: str | Path, gams_dir: str | Path) -> Result:
+    def from_output(cls, output_dir: str | Path, gdx: str | Path, gams_dir: str | Path | None = None) -> Result:
         """Any vSPD run, e.g. one made in a vSPD install without this package:
         ``output_dir`` = <vSPD>/Output/<runName> and ``gdx`` the input GDX it solved."""
         out = Path(output_dir)

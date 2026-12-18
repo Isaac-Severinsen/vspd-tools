@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+* **Laptop and solver PC.** GAMS and vSPD are needed only to solve. `Scenario.prepare` writes a
+  run folder on any machine (GDX files via `gamspy_base` where GAMS is absent); `vspd-tools
+  solve` solves prepared folders, and script jobs (`jobs.script_job`) for studies that need
+  results between solves; `Result.load` reads a solved folder wherever it is. `gams_dir` and
+  `vspd_dir` are optional in `vspd.toml`, and `Config` takes `data_dir, runs_dir` first.
+  See `docs/remote.md`.
+* `run.stage` / `run.install` / `run.solve` split `prepare_run`: an unedited input day is now
+  named in the run folder and fetched into `Input/` when solved, instead of copied when staged.
+* Tests no longer read files in `examples/`.
 * `rebid.sequential(..., forecast=True)`: each period is first solved with the rebidders holding
   their position (optional `Rebidder.hold`), and they see those prices as `state.forecast`; the
   solve is reused when nobody moves. For simulating herding of out-of-market DR.

@@ -16,6 +16,9 @@ dependencies = ["pandas>=2.0", "gamsapi[transfer]>=48"]
 dev = ["pytest", "pytest-xdist", "ruff", "pre-commit"]
 plots = ["matplotlib"]
 
+[project.scripts]
+vspd-tools = "vspd_tools.jobs:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

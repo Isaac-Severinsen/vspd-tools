@@ -1,6 +1,6 @@
 # Days before 1 Nov 2022
 
-[README](../README.md) · [Scenarios](scenarios.md) · [Reading the output](analysis.md) · [Rebidding and DR](rebidding.md) · [Before Nov 2022](pre_rtp.md) · [Internals](internals.md)
+[README](../README.md) · [Scenarios](scenarios.md) · [Reading the output](analysis.md) · [Rebidding and DR](rebidding.md) · [Before Nov 2022](pre_rtp.md) · [Laptop and solver PC](remote.md) · [Internals](internals.md)
 
 Days before real-time pricing use the same `Scenario` API. Their input is an `FP_*.gdx` file
 from the EMI archive, which vSPD 3.1.0 solves under that day's market rules (it switches rules on
