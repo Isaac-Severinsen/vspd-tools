@@ -6,12 +6,15 @@ The first run of a day downloads its GDX file, about 40 MB, from the Electricity
 datasets.
 
 ```
-python examples/industrial_load.py 2025-03-21 --tps 4    # first 4 trading periods: about a minute
-python examples/industrial_load.py 2025-03-21            # the whole day: a few minutes per run
+python examples/industrial_load.py 2025-03-21            # the whole day: 15-20 minutes per solve
 ```
 
-Every script takes a day (`YYYY-MM-DD`) and `--tps 4` (TP1 to TP4) or
-`--tps 22-27` to solve only some trading periods. `--help` lists the rest. The base run is saved
+**What they produce: see the [gallery](../docs/gallery.md)**, made by `gallery.py`, which runs
+every example on its whole default day.
+
+Every script takes a day (`YYYY-MM-DD`); `--help` lists its other options. For a quick check
+while changing a script, `--tps 4` (TP1 to TP4) or `--tps 22-27` solves only some trading
+periods. The base run is saved
 as `base_<day>` in `runs_dir` and reused, so later examples for the same day solve only the
 scenario. With matplotlib installed (`pip install -e .[plots]`), they also save a chart of the
 load-weighted price and of lake storage against the base.
@@ -25,9 +28,11 @@ load-weighted price and of lake storage against the base.
 | `lng.py` | LNG imports: gas units offering at cost for a fixed gas price, e.g. $50/GJ | `FuelCostOffers` |
 | `new_generator.py` | A new wind farm (output from a profile) and a geothermal station | `NewGenerator` |
 | `transmission.py` | Upgrading a line, adding a line, relaxing a security constraint | `BranchUpgrade`, `NewBranch`, `ConstraintLimit` |
+| `dr_month.py` | DR bidding over a month, several days at once (resumable) | `dr.bidding_scenario`, `plots.dr_days` |
 | `market_output.py` | Reading a day: price setters, binding constraints, hydro block dispatch | `analysis` |
 
 `common.py` holds the shared code: the command line, the reused base run, and the summary.
+`gallery.py` runs them all for the gallery; `fetch_days.py` downloads input days in advance.
 
 ## Things to know before changing an example
 

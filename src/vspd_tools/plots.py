@@ -8,7 +8,7 @@ import pandas as pd
 
 # Reference palette (dataviz skill): base is the neutral reference, scenarios take slots 1, 2, ...
 BASE = "#666666"
-SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600"]
+SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"]
 TEXT, GRID = "#191919", "#e6e6e6"
 
 
@@ -76,13 +76,13 @@ def comparison(cmp, path: str | Path | None = None, title: str = ""):
     lc = cmp.load_cost().assign(tp=lambda d: d.Period.str[2:].astype(int)).sort_values("tp")
     st = storage_change(cmp, by="scheme").assign(tp=lambda d: d.Period.str[2:].astype(int))
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(9, 6.5), sharex=True, height_ratios=[3, 2])
-    ax1.plot(lc.tp, lc.avg_price_base, color=BASE, lw=2, ls="--", label="base")
-    ax1.plot(lc.tp, lc.avg_price, color=SERIES[0], lw=2, label="scenario")
+    ax1.plot(lc.tp, lc.avg_price_base, color=BASE, lw=2, ls="--", label="Base")
+    ax1.plot(lc.tp, lc.avg_price, color=SERIES[0], lw=2, label="Scenario")
     _price_axis(ax1, pd.concat([lc.avg_price_base, lc.avg_price]))
     schemes = sorted(st.scheme.unique(), key=lambda s: -st[st.scheme == s]["dGWh"].abs().sum())
-    for i, s in enumerate(schemes[:len(SERIES)]):  # largest changes; the rest are small
+    for s, c in zip(schemes, SERIES[1:]):  # the largest changes, in colours other than the scenario's
         x = st[st.scheme == s].sort_values("tp")
-        ax2.plot(x.tp, x["dStorage (GWh)"], color=SERIES[i], lw=2, label=s)
+        ax2.plot(x.tp, x["dStorage (GWh)"], color=c, lw=2, label=s)
     ax2.axhline(0, color="#999999", lw=0.8)
     ax2.set_ylabel("Lake storage vs base\n(GWh, cumulative)", color=TEXT)
     ax2.set_xlabel("Trading period", color=TEXT)
@@ -90,8 +90,12 @@ def comparison(cmp, path: str | Path | None = None, title: str = ""):
     for ax in (ax1, ax2):
         _style(ax)
         ax.legend(frameon=False, fontsize=9, loc="best")
+    mwh = lc.MWh.sum()
+    note = (f"Load-weighted price ${lc.cost_base.sum() / mwh:,.2f} → ${lc.cost.sum() / mwh:,.2f}/MWh; "
+            f"the base day's load pays {lc.dcost.sum() / 1e6:+,.2f} $m")
+    ax1.set_title(note, loc="left", color="#666666", fontsize=9.5)
     if title:
-        ax1.set_title(title, loc="left", color=TEXT, fontsize=12)
+        fig.suptitle(title, x=0.01, ha="left", color=TEXT, fontsize=13)
     fig.tight_layout()
     if path:
         fig.savefig(path, dpi=150)

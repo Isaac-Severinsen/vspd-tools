@@ -17,6 +17,11 @@ dr = Scenario("2025-08-22").add(DispatchableDemand("EDN0331", [(20, 150)])).run(
 dr.compare(base).load_cost()     # per trading period: what the day's load pays, base vs scenario
 ```
 
+![100 MW of wind and 50 MW of geothermal added to 21 March 2025: prices and hydro storage against the base](docs/gallery/newgen_20250321.png)
+
+**See the [gallery](docs/gallery.md)** for every example on a whole day: new load, demand
+response bidding vs reacting to price, new generation, LNG, pumped hydro and transmission.
+
 * **One API for every change.** Each change checks itself against the day's data (a misspelt
   node raises an error instead of being ignored by vSPD). Then the scenario uses vSPD's own
   override mechanism or edits a copy of the input GDX, whichever the change needs. vSPD's code
@@ -61,6 +66,7 @@ the GDX libraries; see [Laptop and solver PC](docs/remote.md).
 
 | Page | What it covers |
 |---|---|
+| [Gallery](docs/gallery.md) | Charts from every example, each run on a whole day |
 | [Examples](examples/README.md) | One runnable script per use case: industrial load, DR plants, Onslow, LNG, new generators, transmission, reading a day |
 | [Scenarios and changes](docs/scenarios.md) | `Scenario`, every change, how results are compared with the base, lake storage, grid planning |
 | [Reading the output](docs/analysis.md) | Binding constraints, price setters, block dispatch, forecast schedules |

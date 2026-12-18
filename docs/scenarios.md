@@ -1,6 +1,6 @@
 # Scenarios and changes
 
-[README](../README.md) · [Scenarios](scenarios.md) · [Reading the output](analysis.md) · [Rebidding and DR](rebidding.md) · [Before Nov 2022](pre_rtp.md) · [Laptop and solver PC](remote.md) · [Internals](internals.md)
+[README](../README.md) · [Gallery](gallery.md) · [Scenarios](scenarios.md) · [Reading the output](analysis.md) · [Rebidding and DR](rebidding.md) · [Before Nov 2022](pre_rtp.md) · [Laptop and solver PC](remote.md) · [Internals](internals.md)
 
 A `Scenario` is one day (all of it, or some trading periods), a list of changes, and vSPD
 settings. `run` solves it in its own folder; compare the result with a base run of the same day.

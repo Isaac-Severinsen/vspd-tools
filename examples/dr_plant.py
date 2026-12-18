@@ -21,7 +21,7 @@ bids = res.tp_bids()
 bid = bids[bids.Bid == dr.pnode].set_index("Period")["Cleared Bid (MW)"]
 p = res.compare(b).prices()
 p = p[p.Node == a.node].set_index("Period")
-t = p[["Price_base", "Price"]].assign(boiler_mw=bid)
+t = p[["Price_base", "Price"]].assign(boiler_mw=bid).sort_index(key=lambda i: i.str[2:].astype(int))
 print(t.round(2).to_string())
 mwh = (t.boiler_mw * 0.5).sum()
 cost = (t.boiler_mw * t.Price * 0.5).sum()

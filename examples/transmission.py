@@ -35,8 +35,9 @@ if len(bc):
     top = bc.groupby("name")["Price ($/MWh)"].apply(lambda p: p.abs().sum()).idxmax()
     runs[f"{top} +100 MW"] = ConstraintLimit(top, bc[bc.name == top]["limit (MW)"].max() + 100)
 for label, ch in runs.items():
-    res = Scenario(a.day, periods).add(ch).run(cfg, f"grid_{label.split()[0].replace('/', '')}_{tag}")
-    summary(res, b, f"{label}, {a.day}")
+    name = f"grid_{label.split()[0].replace('/', '')}_{tag}"
+    res = Scenario(a.day, periods).add(ch).run(cfg, name)
+    summary(res, b, f"{label}, {a.day}", f"{name}.png")
     f = res.report("BranchResults_TP").groupby("Branch")["Flow (MW) (From->To)"].apply(lambda x: x.abs().mean())
     f0 = b.report("BranchResults_TP").groupby("Branch")["Flow (MW) (From->To)"].apply(lambda x: x.abs().mean())
     print("largest changes in mean flow (MW):", (f - f0.reindex(f.index).fillna(0)).abs().nlargest(5).round(1).to_dict())

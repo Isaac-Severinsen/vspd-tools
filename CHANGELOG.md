@@ -11,6 +11,12 @@
 * `run.stage` / `run.install` / `run.solve` split `prepare_run`: an unedited input day is now
   named in the run folder and fetched into `Input/` when solved, instead of copied when staged.
 * Tests no longer read files in `examples/`.
+* **Gallery** (`docs/gallery.md`): every example run on a whole day, made by
+  `examples/gallery.py`. The examples lead with whole days; `--tps` stays for quick checks.
+  `dr_plant`'s table is in period order, and `transmission` saves a chart per scenario.
+* Charts: a summary line under the title (price, base vs scenario, and what load pays); lake
+  storage in colours other than the scenario's.
+* `rebid.sequential` logs total lake storage change per period, not every lake.
 * `rebid.sequential(..., forecast=True)`: each period is first solved with the rebidders holding
   their position (optional `Rebidder.hold`), and they see those prices as `state.forecast`; the
   solve is reused when nobody moves. For simulating herding of out-of-market DR.

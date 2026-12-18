@@ -102,6 +102,6 @@ def sequential(cfg: Config, scenario: Scenario, rebidders: list[Rebidder], name:
             state.dstorage[k] = state.dstorage.get(k, 0.0) + v
         if storage_start is not None:
             state.storage = {k: v + state.dstorage.get(k, 0.0) for k, v in storage_start.items()}
-        log.info("%s %s: mean price %.2f, storage change %s GWh", name, tp, state.prices.mean(),
-                 {k: round(v, 3) for k, v in state.dstorage.items()})
+        log.info("%s %s: mean price %.2f, lake storage vs base %+.3f GWh", name, tp, state.prices.mean(),
+                 sum(state.dstorage.values()))
     return state.results

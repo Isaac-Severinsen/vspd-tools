@@ -57,6 +57,7 @@ def test_comparison_plot(tmp_path):
 
     cmp = FakeComparison([("TP1", "BEN2202 BEN0", -10.0), ("TP2", "BEN2202 BEN0", 5.0)])
     cmp.load_cost = lambda: pd.DataFrame({"Period": ["TP1", "TP2"], "avg_price_base": [100.0, 300.0],
-                                          "avg_price": [90.0, 250.0]})
+                                          "avg_price": [90.0, 250.0], "MWh": [1.0, 1.0], "cost_base": [100.0, 300.0],
+                                          "cost": [90.0, 250.0], "dcost": [-10.0, -50.0]})
     comparison(cmp, tmp_path / "c.png", "t")
     assert (tmp_path / "c.png").stat().st_size > 1000

@@ -1,6 +1,6 @@
 # Reading the output
 
-[README](../README.md) · [Scenarios](scenarios.md) · [Reading the output](analysis.md) · [Rebidding and DR](rebidding.md) · [Before Nov 2022](pre_rtp.md) · [Laptop and solver PC](remote.md) · [Internals](internals.md)
+[README](../README.md) · [Gallery](gallery.md) · [Scenarios](scenarios.md) · [Reading the output](analysis.md) · [Rebidding and DR](rebidding.md) · [Before Nov 2022](pre_rtp.md) · [Laptop and solver PC](remote.md) · [Internals](internals.md)
 
 These functions work on any vSPD run (5.x, or 3.1.0 for days before 1 Nov 2022), including one
 made in a vSPD install without this package. Open it with
