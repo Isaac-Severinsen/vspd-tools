@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+* **New flexible plants** in `dr`: `DRSite.added_mw` (a plant that was not in the historical
+  load) with `dr.reference_scenario` (it runs flat), and `DRSite.min_off` (shortest curtailment
+  worth making, TPs). `dr.forecast_dr` plans out-of-market operation from a forecast,
+  `dr.plan_changes` turns a plan into fixed load, and `bidding_scenario(..., plan=)` bids a
+  `min_off` site only in its planned curtailments. `dr.compare` adds `sites_cost` and leaves the
+  sites' added load out of what everyone else pays. `DispatchableDemand(periods=)` bids in some
+  TPs only. `analysis.system_cost` reads vSPD's objective per TP. `rebid` is unchanged.
 * **Laptop and solver PC.** GAMS and vSPD are needed only to solve. `Scenario.prepare` writes a
   run folder on any machine (GDX files via `gamspy_base` where GAMS is absent); `vspd-tools
   solve` solves prepared folders, and script jobs (`jobs.script_job`) for studies that need

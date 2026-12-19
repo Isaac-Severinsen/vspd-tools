@@ -37,7 +37,7 @@ Changes (every one takes `period="All"` or a trading period such as `"TP12"`):
 | `ConstraintLimit(constraint, mw)` | limit of a branch group constraint (e.g. a stability limit) | override* |
 | `BranchUpgrade(branch, factor=2)` | upgrade a line or transformer as `factor` parallel circuits (capacity ×, impedance ÷) | GDX |
 | `NewBranch(name, from_node, to_node, capacity, resistance, reactance)` | new line or transformer (per unit on 100 MVA) | GDX |
-| `DispatchableDemand(node, [(mw, price), ...], name=)` | new flexible load (DR plant) bidding at a node, on its own pnode `<node> DR` | GDX |
+| `DispatchableDemand(node, [(mw, price), ...], name=, periods=)` | new flexible load (DR plant) bidding at a node, on its own pnode `<node> DR` (in `periods` only, if given) | GDX |
 | `NewGenerator(node, [(mw, price), ...], name=, intermittent=, profile=)` | new generator offering at a node, on its own pnode `<node> NEW` | GDX |
 | `FuelCostOffers(fuel_price, plants=LNG, basis='srmc')` | thermal units offer all their capacity at cost for a fuel price ($/GJ) | override |
 | `PumpedHydro(node, pump_mw=, gen_mw=, pump_below=, generate_above=, ...)` | pumped storage (e.g. Onslow): pump bid and generator offer, reservoir tracked | GDX |
@@ -156,6 +156,26 @@ After each day every change is asked for its next day's version (`Change.next_da
 the result is a `Day` (`day`, `changes`, `base`, `result`, `compare()`). Water kept in the
 hydro lakes is still accounting: the base days' hydro offers are as offered, so water kept on
 one day does not cheapen hydro's offers the next. A rebidder can do that.
+
+## Industrial demand response
+
+`dr.DRSite(site, node, mw, strike, curtail_mw, added_mw=, min_off=)` is a site that takes `mw` more
+load when the price is below its `strike` (the fuel it replaces), and gives up `curtail_mw` above
+it. A plant that did not exist on the historical day has `added_mw`: its load running flat.
+
+| Case | Built with |
+|---|---|
+| Reference: new plants flat, never flexing | `dr.reference_scenario(day, sites)` |
+| Out of market: runs from its own forecast | `dr.forecast_dr(sites, forecast.blend(...))` → `dr.plan_changes(sites, plan)` |
+| In market: bids at its strike | `dr.bidding_scenario(day, sites, plan=plan)`, dispatch from `dr.bidding_dispatch` |
+| Reacting to the last price | `dr.off_market(...)` (TP by TP, via `rebid.sequential`) |
+
+`min_off` (TPs) is the shortest curtailment worth making: shorter ones in the forecast are not
+made. In market such a site bids only in the TPs its plan curtails, and runs flat elsewhere.
+`dr.compare(reference, {...}, sites)` gives what everyone else pays, what the sites pay
+(`sites_cost`: electricity, plus what they curtail at their strike) and the sites' saving.
+`analysis.system_cost(res)` gives vSPD's objective per TP (offer cost of generation and reserve,
+value of cleared bids, penalties).
 
 ## Grid planning
 

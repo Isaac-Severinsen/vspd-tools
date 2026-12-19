@@ -81,3 +81,55 @@ def test_dr_comparison_plot(tmp_path):
                            "avg_price": [100, 200, 90, 150], "dr_mw": [0, 0, 10, -5]})
     dr_comparison(per_tp, tmp_path / "x.png", "t")
     assert (tmp_path / "x.png").stat().st_size > 1000
+
+
+# --- new plants (added_mw) and minimum curtailment (min_off) ---------------------------------------
+PLANT = dr.DRSite("Plant", "A", mw=0, strike=100, curtail_mw=30, added_mw=30, min_off=3)
+FC = pd.DataFrame({"Period": [f"TP{i}" for i in range(1, 9)], "Node": "A",
+                   "Forecast": [50, 150, 150, 50, 150, 150, 150, 150.0]})
+
+
+def test_short_runs_off_drops_runs_shorter_than_n():
+    down = pd.Series([True, True, False, True, True, True, False, True])
+    assert list(dr.short_runs_off(down, 3)) == [False, False, False, True, True, True, False, False]
+    assert list(dr.short_runs_off(down, 1)) == list(down)
+
+
+def test_forecast_dr_curtails_only_for_min_off_tps():
+    p = dr.forecast_dr([PLANT], FC)
+    assert list(p.dr_mw) == [0, 0, 0, 0, -30, -30, -30, -30]  # TP2-3 too short to be worth it
+    boiler = dr.DRSite("B", "A", mw=20, strike=100)
+    assert list(dr.forecast_dr([boiler], FC).dr_mw) == [20, 0, 0, 20, 0, 0, 0, 0]
+    with pytest.raises(ValueError, match="no forecast"):
+        dr.forecast_dr([PLANT], FC.iloc[:0])
+
+
+def test_reference_and_plan_changes_add_the_plants_load():
+    assert dr.reference_scenario("2025-03-21", [PLANT, SITES[1]]).changes == [DemandChange("A", 30)]
+    ch = dr.plan_changes([PLANT], dr.forecast_dr([PLANT], FC))
+    assert ch == [DemandChange("A", 30, period=f"TP{i}") for i in range(1, 5)]  # 0 MW TPs left out
+
+
+def test_bidding_with_min_off_bids_only_in_planned_curtailments():
+    plan = dr.forecast_dr([PLANT], FC)
+    ch = dr.bidding_scenario("2025-03-21", [PLANT], plan=plan).changes
+    assert ch[:-1] == [DemandChange("A", 30, period=f"TP{i}") for i in range(1, 5)]
+    assert ch[-1] == DispatchableDemand("A", [(30, 100)], name="A DR1", periods=["TP5", "TP6", "TP7", "TP8"])
+    with pytest.raises(ValueError, match="plan"):
+        dr.bidding_scenario("2025-03-21", [PLANT])
+    # without min_off: a fixed added - curtail (0 here: left out) and the bid in every TP
+    flat = dr.bidding_scenario("2025-03-21", [dr.DRSite("E", "A", 0, 100, 30, added_mw=30)]).changes
+    assert flat == [DispatchableDemand("A", [(30, 100)], name="A DR1")]
+
+
+def test_compare_counts_added_load_as_the_sites_not_everyone_elses():
+    ref = pd.DataFrame({"Period": ["TP1"] * 2, "Node": ["A", "B"], "Load (MW)": [130.0, 100.0],
+                        "Price": [200.0, 50.0]})  # A holds 100 MW of others + the PLANT's 30
+    scen = ref.assign(Price=[180.0, 50.0])
+    disp = pd.DataFrame({"Period": ["TP1"], "site": ["Plant"], "dr_mw": [-30.0]})  # curtailed above $100
+    _, tot = dr.compare(Fake(ref), {"im": (Fake(scen), disp)}, [PLANT])
+    assert tot.loc["base", "others_cost"] == pytest.approx((100 * 200 + 100 * 50) * 0.5)
+    assert tot.loc["im", "others_cost_vs_base"] == pytest.approx(100 * -20 * 0.5)
+    assert tot.loc["base", "sites_cost"] == pytest.approx(30 * 200 * 0.5)
+    assert tot.loc["im", "sites_cost"] == pytest.approx(30 * 100 * 0.5)  # fuel at the strike instead
+    assert tot.loc["im", "dr_saving"] == pytest.approx(30 * 80 * 0.5)

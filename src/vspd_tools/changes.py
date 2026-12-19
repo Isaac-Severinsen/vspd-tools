@@ -298,12 +298,14 @@ class DispatchableDemand(Change):
     when the price at the bus is below its price.  The host node's own load is unchanged: vSPD's
     rule that zeroes a node's load when it carries a bid (vSPDsolve.gms line 752) applies to
     the new pnode, which has none.  Its load appears in NodeResults under ``name``.
+    ``periods``: bid only in these TPs (default every TP); elsewhere the pnode has no load.
     """
 
     node: str
     tranches: list[tuple[float, float]]
     name: str | None = None
     trader: str = LOAD_BID_TRADER
+    periods: list[str] | None = None
 
     @property
     def pnode(self) -> str:
@@ -314,6 +316,8 @@ class DispatchableDemand(Change):
         if self.pnode in inp.nodes or self.pnode in inp.bids:
             raise ValueError(f"{self.pnode!r} already exists in {inp.path.name}; choose another name")
         _check_new_tranches(self.pnode, self.tranches)
+        for tp in self.periods or []:
+            _check(inp, tp)
         return []
 
     def needs_gdx(self, inp: Inputs) -> bool:
@@ -321,6 +325,8 @@ class DispatchableDemand(Change):
 
     def edit_gdx(self, c, inp: Inputs) -> list[str]:
         cases = gdx.add_pnode(c, self.pnode, self.node)
+        if self.periods is not None:
+            cases = cases.merge(inp.cases[inp.cases.tp.isin(self.periods)][["ca", "dt"]])  # a PRSS case spans TPs
         recs = gdx.bid_records(c)
         for blk, (mw, price) in zip(_TRANCHES, self.tranches):
             recs = gdx.add_bid_mw(recs, cases, self.pnode, self.pnode, self.trader, mw, price, blk=blk)

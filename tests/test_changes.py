@@ -123,7 +123,8 @@ def test_dispatchable_demand_validation():
     for dd, match in [(DispatchableDemand("EDN0332", [(20, 45)]), "node"),
                       (DispatchableDemand("STK0331", [(1, 1)], name="STK0331 SZR0"), "exists"),
                       (DispatchableDemand("EDN0331", []), "tranches"),
-                      (DispatchableDemand("EDN0331", [(0, 45)]), "MW")]:
+                      (DispatchableDemand("EDN0331", [(0, 45)]), "MW"),
+                      (DispatchableDemand("EDN0331", [(20, 45)], periods=["TP99"]), "period")]:
         with pytest.raises(ValueError, match=match):
             dd.validate(INP)
 

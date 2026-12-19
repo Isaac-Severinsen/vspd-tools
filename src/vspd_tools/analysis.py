@@ -18,7 +18,7 @@ from __future__ import annotations
 import pandas as pd
 
 from . import hydro
-from .scenario import Result
+from .scenario import Result, tp_average
 
 TOL = 0.01
 
@@ -174,3 +174,18 @@ def block_dispatch(inp, dispatched: pd.DataFrame, min_mw: float = 10.0) -> pd.Da
     g["reallocated"] = (g.gross - g.net.abs()) / 2
     g["block_dispatch"] = (g.stations > 1) & (g.reallocated >= min_mw)
     return g.rename(columns={"t": "Interval", "tp": "Period"})
+
+
+def system_cost(res: Result) -> pd.DataFrame:
+    """Per TP, $/h: vSPD's objective terms (SummaryResults_TP) over the RTD cases, weighted by
+    the seconds each priced: SystemCost (generation and reserve at offer prices), SystemBenefit
+    (cleared demand bids at bid prices), ViolationCost (constraint penalties) and
+    net = SystemCost - SystemBenefit.  PRSS cases (a few minutes a day) are left out: at
+    non-conforming nodes their load is bids, which DemandChange tops up with $999,999 bids.
+
+    Offer prices are not fuel costs (hydro offers carry water values), so compare cases with the
+    same offers.  A plant's own substitute fuel (DR curtailed at its strike) is not in here.
+    """
+    s = res._with_cases(res.report("SummaryResults_TP"))
+    s = s[s["mode"] == "RTD"].assign(net=lambda d: d.SystemCost - d.SystemBenefit)
+    return tp_average(s, [], ["SystemCost", "SystemBenefit", "ViolationCost", "net"])
